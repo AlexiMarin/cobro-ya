@@ -1,0 +1,41 @@
+.cobro-ya-payment {
+	margin: 0 0 2em;
+	padding: 1.5em;
+	border: 1px solid rgba(0, 0, 0, 0.12);
+	border-radius: 8px;
+	text-align: center;
+}
+
+.cobro-ya-payment__qr {
+	display: block;
+	width: 260px;
+	max-width: 100%;
+	height: auto;
+	margin: 0 auto 1em;
+	image-rendering: pixelated;
+	background: #fff;
+}
+
+.cobro-ya-payment__amount {
+	font-size: 1.5em;
+	font-weight: 600;
+}
+
+.cobro-ya-payment__countdown {
+	font-variant-numeric: tabular-nums;
+	opacity: 0.75;
+}
+
+.cobro-ya-payment__state {
+	margin-bottom: 0;
+	font-weight: 600;
+}
+
+.cobro-ya-payment[data-status="paid"] .cobro-ya-payment__state {
+	color: #008a20;
+}
+
+.cobro-ya-payment[data-status="expired"] .cobro-ya-payment__state,
+.cobro-ya-payment[data-status="cancelled"] .cobro-ya-payment__state {
+	color: #b32d2e;
+}

@@ -1,0 +1,31 @@
+<?php
+/**
+ * Plugin Name:          Cobro Ya
+ * Description:          Accept CoDi payments in WordPress and WooCommerce through pey. Each store uses its own pey API key and receives the money in its own account.
+ * Version:              0.1.0
+ * Requires at least:    6.5
+ * Requires PHP:         7.4
+ * Author:               Cobro Ya
+ * License:              GPL-2.0-or-later
+ * License URI:          https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:          cobro-ya
+ * Domain Path:          /languages
+ * WC requires at least: 8.3
+ *
+ * @package CobroYa
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+define( 'COBRO_YA_VERSION', '0.1.0' );
+define( 'COBRO_YA_FILE', __FILE__ );
+define( 'COBRO_YA_DIR', plugin_dir_path( __FILE__ ) );
+define( 'COBRO_YA_URL', plugin_dir_url( __FILE__ ) );
+
+require_once COBRO_YA_DIR . 'includes/class-settings.php';
+require_once COBRO_YA_DIR . 'includes/class-api-client.php';
+require_once COBRO_YA_DIR . 'includes/class-orders.php';
+require_once COBRO_YA_DIR . 'includes/class-rest.php';
+require_once COBRO_YA_DIR . 'includes/class-plugin.php';
+
+Cobro_Ya_Plugin::boot();

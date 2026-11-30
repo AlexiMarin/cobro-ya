@@ -1,0 +1,47 @@
+=== Cobro Ya - CoDi payments with pey ===
+Tags: codi, payments, woocommerce, mexico, pey
+Requires at least: 6.5
+Tested up to: 7.1
+Requires PHP: 7.4
+Stable tag: 0.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Accept CoDi payments in WooCommerce through pey. The money goes straight to your pey account.
+
+== Description ==
+
+Cobro Ya adds CoDi (Banxico) as a payment method in WooCommerce, using the pey API.
+
+* **QR code on screen**: the customer scans it with their bank app.
+* **Payment request to the phone**: the customer accepts it in their bank app.
+* **pey payment page**: CoDi plus cards, Apple Pay and Google Pay when enabled in pey.
+* Live payment status on the order received page; the order is marked as paid automatically.
+* Works with the classic and the block-based checkout, and with High-Performance Order Storage.
+* Each store uses its own pey API key. The key is stored encrypted in the Cobro Ya backend and never saved in WordPress.
+
+== Installation ==
+
+1. Upload the plugin and activate it.
+2. Go to Settings → Cobro Ya, paste your live pey API key and click Connect.
+3. Copy the webhook URL shown, set it on your API key in portal.pey.mx, and paste the webhook signing secret (whsec_...) back in Cobro Ya.
+4. Enable CoDi in WooCommerce → Settings → Payments. The store currency must be MXN.
+
+== Frequently Asked Questions ==
+
+= Does Cobro Ya refund payments? =
+
+No. pey does not offer a refunds API yet, so refunds are made manually from your bank or the pey portal.
+
+= What happens if a customer pays the same QR twice? =
+
+A CoDi QR can be paid more than once until it expires. Cobro Ya records every payment and adds a note to the order so you can refund the extra amount.
+
+== External services ==
+
+This plugin sends order data (order id, amount, concept and, for phone payments, the customer's phone number) to the Cobro Ya backend, which creates the charge with pey (https://pey.mx). Your pey API key is sent once, when you connect the store.
+
+== Changelog ==
+
+= 0.1.0 =
+* First version: QR, phone payment request and payment page; classic and block checkout.
