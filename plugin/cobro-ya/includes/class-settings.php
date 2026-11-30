@@ -30,6 +30,7 @@ class Cobro_Ya_Settings {
 		add_action( 'admin_post_cobro_ya_webhook_secret', array( __CLASS__, 'handle_webhook_secret' ) );
 		add_action( 'admin_post_cobro_ya_api_key', array( __CLASS__, 'handle_api_key' ) );
 		add_action( 'admin_post_cobro_ya_disconnect', array( __CLASS__, 'handle_disconnect' ) );
+		add_action( 'admin_post_cobro_ya_api_url', array( __CLASS__, 'handle_api_url' ) );
 	}
 
 	/**
@@ -306,6 +307,56 @@ class Cobro_Ya_Settings {
 	}
 
 	/**
+	 * Handles the form that changes the backend URL. The store stays connected only if the new backend knows it; the webhook URL is refreshed from the backend.
+	 *
+	 * @return void
+	 */
+	public static function handle_api_url() {
+		check_admin_referer( 'cobro_ya_api_url' );
+		self::require_capability();
+
+		$api_url = isset( $_POST['api_url'] ) ? untrailingslashit( esc_url_raw( wp_unslash( $_POST['api_url'] ) ) ) : '';
+
+		if ( defined( 'COBRO_YA_API_URL' ) || '' === $api_url ) {
+			self::redirect_with_notice( 'error', __( 'Enter a valid backend URL.', 'cobro-ya' ) );
+		}
+
+		$client   = new Cobro_Ya_Api_Client( $api_url, (string) self::get( 'site_token' ) );
+		$response = $client->get_merchant();
+
+		if ( is_wp_error( $response ) ) {
+			$data   = $response->get_error_data();
+			$status = is_array( $data ) && isset( $data['status'] ) ? (int) $data['status'] : 0;
+
+			if ( in_array( $status, array( 401, 403, 404 ), true ) ) {
+				self::disconnect();
+				self::update( array( 'api_url' => $api_url ) );
+				self::redirect_with_notice( 'success', __( 'Backend changed. This backend does not know your store yet: connect it again with your pey API key.', 'cobro-ya' ) );
+			}
+
+			self::redirect_with_notice( 'error', $response->get_error_message() );
+		}
+
+		$webhook_url = isset( $response['webhookUrl'] ) && is_string( $response['webhookUrl'] ) ? esc_url_raw( $response['webhookUrl'] ) : '';
+		$changed     = '' !== $webhook_url && self::get( 'webhook_url' ) !== $webhook_url;
+
+		self::update(
+			array(
+				'api_url'            => $api_url,
+				'webhook_url'        => '' !== $webhook_url ? $webhook_url : self::get( 'webhook_url' ),
+				'webhook_configured' => ! $changed && ! empty( $response['webhookConfigured'] ),
+			)
+		);
+
+		self::redirect_with_notice(
+			'success',
+			$changed
+				? __( 'Backend changed. The webhook URL changed too: update it in the pey portal.', 'cobro-ya' )
+				: __( 'Backend changed.', 'cobro-ya' )
+		);
+	}
+
+	/**
 	 * Renders the settings screen.
 	 *
 	 * @return void
@@ -452,8 +503,21 @@ class Cobro_Ya_Settings {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Backend', 'cobro-ya' ); ?></th>
-					<td><code><?php echo esc_html( self::api_url() ); ?></code></td>
+					<th scope="row"><label for="cobro-ya-backend-url"><?php esc_html_e( 'Backend', 'cobro-ya' ); ?></label></th>
+					<td>
+						<?php if ( defined( 'COBRO_YA_API_URL' ) ) : ?>
+							<code><?php echo esc_html( self::api_url() ); ?></code>
+							<p class="description"><?php esc_html_e( 'Set by the COBRO_YA_API_URL constant in wp-config.php.', 'cobro-ya' ); ?></p>
+						<?php else : ?>
+							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+								<input type="hidden" name="action" value="cobro_ya_api_url">
+								<?php wp_nonce_field( 'cobro_ya_api_url' ); ?>
+								<input type="url" id="cobro-ya-backend-url" name="api_url" class="regular-text code" required value="<?php echo esc_attr( self::api_url() ); ?>">
+								<?php submit_button( __( 'Change', 'cobro-ya' ), 'secondary', 'submit', false ); ?>
+								<p class="description"><?php esc_html_e( 'Change it only if you run your own backend, for example a local one or one on your own domain. If the webhook URL changes, update it in pey afterwards.', 'cobro-ya' ); ?></p>
+							</form>
+						<?php endif; ?>
+					</td>
 				</tr>
 				<?php if ( $settings['webhook_configured'] ) : ?>
 					<tr>
