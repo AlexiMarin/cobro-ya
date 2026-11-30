@@ -24,6 +24,7 @@ class Cobro_Ya_Settings {
 	 */
 	public static function boot() {
 		add_action( 'admin_menu', array( __CLASS__, 'add_page' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'render_setup_notice' ) );
 		add_action( 'admin_post_cobro_ya_connect', array( __CLASS__, 'handle_connect' ) );
 		add_action( 'admin_post_cobro_ya_webhook_secret', array( __CLASS__, 'handle_webhook_secret' ) );
@@ -73,12 +74,18 @@ class Cobro_Ya_Settings {
 	}
 
 	/**
-	 * Returns the backend URL. The COBRO_YA_API_URL constant wins over the stored value.
+	 * Returns the backend URL: the COBRO_YA_API_URL constant, then the stored value, then the production URL bundled with the plugin.
 	 *
 	 * @return string
 	 */
 	public static function api_url() {
-		$url = defined( 'COBRO_YA_API_URL' ) ? (string) COBRO_YA_API_URL : (string) self::get( 'api_url' );
+		if ( defined( 'COBRO_YA_API_URL' ) ) {
+			$url = (string) COBRO_YA_API_URL;
+		} elseif ( '' !== (string) self::get( 'api_url' ) ) {
+			$url = (string) self::get( 'api_url' );
+		} else {
+			$url = COBRO_YA_DEFAULT_API_URL;
+		}
 
 		return untrailingslashit( (string) apply_filters( 'cobro_ya_api_url', $url ) );
 	}
@@ -118,7 +125,7 @@ class Cobro_Ya_Settings {
 	 * @return true|WP_Error
 	 */
 	public static function connect( $api_url, $pey_api_key ) {
-		if ( ! defined( 'COBRO_YA_API_URL' ) ) {
+		if ( '' !== $api_url && ! defined( 'COBRO_YA_API_URL' ) ) {
 			self::update( array( 'api_url' => untrailingslashit( $api_url ) ) );
 		}
 
@@ -284,6 +291,21 @@ class Cobro_Ya_Settings {
 	}
 
 	/**
+	 * Loads the script and style of the settings screen.
+	 *
+	 * @param string $hook_suffix Current admin page.
+	 * @return void
+	 */
+	public static function enqueue_assets( $hook_suffix ) {
+		if ( 'settings_page_' . self::PAGE !== $hook_suffix ) {
+			return;
+		}
+
+		wp_enqueue_style( 'cobro-ya-admin', COBRO_YA_URL . 'assets/css/admin.css', array(), COBRO_YA_VERSION );
+		wp_enqueue_script( 'cobro-ya-admin', COBRO_YA_URL . 'assets/js/admin.js', array(), COBRO_YA_VERSION, true );
+	}
+
+	/**
 	 * Renders the settings screen.
 	 *
 	 * @return void
@@ -295,16 +317,17 @@ class Cobro_Ya_Settings {
 
 		$settings = self::all();
 		?>
-		<div class="wrap">
+		<div class="wrap cobro-ya-settings">
 			<h1>Cobro Ya</h1>
 			<p><?php esc_html_e( 'Accept CoDi payments with pey. The money goes straight to your pey account.', 'cobro-ya' ); ?></p>
 			<?php
 			self::render_notice();
 
 			if ( self::is_connected() ) {
-				self::render_connected( $settings );
+				self::render_steps( $settings );
+				self::render_advanced( $settings );
 			} else {
-				self::render_connect_form( $settings );
+				self::render_connect_form();
 			}
 			?>
 		</div>
@@ -312,115 +335,179 @@ class Cobro_Ya_Settings {
 	}
 
 	/**
-	 * Renders step 1: connect the store with a pey API key.
+	 * Renders the form that connects the store with a pey API key. The backend URL is asked only when the plugin does not know it.
+	 *
+	 * @return void
+	 */
+	private static function render_connect_form() {
+		?>
+		<div class="cobro-ya-card">
+			<h2><?php esc_html_e( 'Connect your store', 'cobro-ya' ); ?></h2>
+			<p><?php esc_html_e( 'Create a live API key in portal.pey.mx and paste it here.', 'cobro-ya' ); ?></p>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="cobro_ya_connect">
+				<?php wp_nonce_field( 'cobro_ya_connect' ); ?>
+				<?php if ( '' === self::api_url() ) : ?>
+					<p>
+						<label for="cobro-ya-api-url"><?php esc_html_e( 'Backend URL', 'cobro-ya' ); ?></label><br>
+						<input type="url" id="cobro-ya-api-url" name="api_url" class="regular-text code" required placeholder="https://api.example.com">
+					</p>
+				<?php endif; ?>
+				<p>
+					<label for="cobro-ya-api-key"><?php esc_html_e( 'pey API key', 'cobro-ya' ); ?></label><br>
+					<input type="password" id="cobro-ya-api-key" name="pey_api_key" class="regular-text code" required autocomplete="off">
+				</p>
+				<p class="description"><?php esc_html_e( 'It is stored encrypted in the Cobro Ya backend, not in WordPress.', 'cobro-ya' ); ?></p>
+				<?php submit_button( __( 'Connect', 'cobro-ya' ) ); ?>
+			</form>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Renders the setup checklist of a connected store, with the action of each pending step.
 	 *
 	 * @param array $settings Stored settings.
 	 * @return void
 	 */
-	private static function render_connect_form( array $settings ) {
+	private static function render_steps( array $settings ) {
+		$webhook_ready = (bool) $settings['webhook_configured'];
+		$gateway_ready = self::is_gateway_enabled();
+		$all_ready     = $webhook_ready && false !== $gateway_ready;
 		?>
-		<h2><?php esc_html_e( 'Step 1: connect your store', 'cobro-ya' ); ?></h2>
-		<p>
-			<?php esc_html_e( 'Create a live API key in portal.pey.mx and paste it here. Cobro Ya stores it encrypted in the backend; it is not saved in WordPress.', 'cobro-ya' ); ?>
-		</p>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-			<input type="hidden" name="action" value="cobro_ya_connect">
-			<?php wp_nonce_field( 'cobro_ya_connect' ); ?>
+		<?php if ( $all_ready ) : ?>
+			<p class="cobro-ya-ready">&#10003; <?php esc_html_e( 'Ready to receive payments', 'cobro-ya' ); ?></p>
+		<?php endif; ?>
+		<ol class="cobro-ya-steps">
+			<li class="is-done">
+				<strong><?php esc_html_e( 'Store connected with pey', 'cobro-ya' ); ?></strong>
+			</li>
+			<li class="<?php echo esc_attr( $webhook_ready ? 'is-done' : 'is-current' ); ?>">
+				<strong><?php esc_html_e( 'Payment notifications from pey', 'cobro-ya' ); ?></strong>
+				<?php if ( ! $webhook_ready ) : ?>
+					<p><?php esc_html_e( 'Copy the webhook URL and paste it in the webhook of your API key in portal.pey.mx.', 'cobro-ya' ); ?></p>
+					<p>
+						<button type="button" class="button" data-cobro-ya-copy="<?php echo esc_attr( $settings['webhook_url'] ); ?>" data-copied-label="<?php esc_attr_e( 'Copied!', 'cobro-ya' ); ?>">
+							<?php esc_html_e( 'Copy webhook URL', 'cobro-ya' ); ?>
+						</button>
+					</p>
+					<p><?php esc_html_e( 'pey then shows a signing secret that starts with whsec_. Paste it here:', 'cobro-ya' ); ?></p>
+					<?php self::render_webhook_secret_form( __( 'Save secret', 'cobro-ya' ), 'primary' ); ?>
+				<?php endif; ?>
+			</li>
+			<?php if ( null !== $gateway_ready ) : ?>
+				<li class="<?php echo esc_attr( $gateway_ready ? 'is-done' : ( $webhook_ready ? 'is-current' : '' ) ); ?>">
+					<strong><?php esc_html_e( 'CoDi enabled at checkout', 'cobro-ya' ); ?></strong>
+					<?php if ( ! $gateway_ready ) : ?>
+						<p>
+							<a class="button<?php echo $webhook_ready ? ' button-primary' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=' . Cobro_Ya_Orders::GATEWAY_ID ) ); ?>">
+								<?php esc_html_e( 'Open the WooCommerce payment settings', 'cobro-ya' ); ?>
+							</a>
+						</p>
+					<?php endif; ?>
+				</li>
+			<?php endif; ?>
+		</ol>
+		<?php
+	}
+
+	/**
+	 * Renders the collapsed advanced section: identifiers, webhook URL, secret and key replacement, and disconnection.
+	 *
+	 * @param array $settings Stored settings.
+	 * @return void
+	 */
+	private static function render_advanced( array $settings ) {
+		?>
+		<details class="cobro-ya-advanced">
+			<summary><?php esc_html_e( 'Advanced settings', 'cobro-ya' ); ?></summary>
+
 			<table class="form-table" role="presentation">
-				<?php if ( ! defined( 'COBRO_YA_API_URL' ) ) : ?>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Store ID', 'cobro-ya' ); ?></th>
+					<td><code><?php echo esc_html( $settings['merchant_id'] ); ?></code></td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Webhook URL', 'cobro-ya' ); ?></th>
+					<td>
+						<code><?php echo esc_html( $settings['webhook_url'] ); ?></code>
+						<button type="button" class="button button-small" data-cobro-ya-copy="<?php echo esc_attr( $settings['webhook_url'] ); ?>" data-copied-label="<?php esc_attr_e( 'Copied!', 'cobro-ya' ); ?>">
+							<?php esc_html_e( 'Copy', 'cobro-ya' ); ?>
+						</button>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Backend', 'cobro-ya' ); ?></th>
+					<td><code><?php echo esc_html( self::api_url() ); ?></code></td>
+				</tr>
+				<?php if ( $settings['webhook_configured'] ) : ?>
 					<tr>
-						<th scope="row"><label for="cobro-ya-api-url"><?php esc_html_e( 'Backend URL', 'cobro-ya' ); ?></label></th>
+						<th scope="row"><?php esc_html_e( 'Webhook signing secret', 'cobro-ya' ); ?></th>
 						<td>
-							<input type="url" id="cobro-ya-api-url" name="api_url" class="regular-text code" required value="<?php echo esc_attr( $settings['api_url'] ); ?>" placeholder="https://api.example.com">
+							<?php self::render_webhook_secret_form( __( 'Change secret', 'cobro-ya' ), 'secondary' ); ?>
 						</td>
 					</tr>
 				<?php endif; ?>
 				<tr>
-					<th scope="row"><label for="cobro-ya-api-key"><?php esc_html_e( 'pey API key', 'cobro-ya' ); ?></label></th>
+					<th scope="row"><label for="cobro-ya-new-api-key"><?php esc_html_e( 'pey API key', 'cobro-ya' ); ?></label></th>
 					<td>
-						<input type="password" id="cobro-ya-api-key" name="pey_api_key" class="regular-text code" required autocomplete="off">
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+							<input type="hidden" name="action" value="cobro_ya_api_key">
+							<?php wp_nonce_field( 'cobro_ya_api_key' ); ?>
+							<input type="password" id="cobro-ya-new-api-key" name="pey_api_key" class="regular-text code" required autocomplete="off">
+							<?php submit_button( __( 'Replace key', 'cobro-ya' ), 'secondary', 'submit', false ); ?>
+							<p class="description"><?php esc_html_e( 'Only if you regenerated or revoked your API key in pey. Your store ID and orders are kept; then set up the webhook of the new key.', 'cobro-ya' ); ?></p>
+						</form>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Disconnect', 'cobro-ya' ); ?></th>
+					<td>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-cobro-ya-confirm="<?php esc_attr_e( 'Disconnect this store? It will stop accepting CoDi payments until you connect it again.', 'cobro-ya' ); ?>">
+							<input type="hidden" name="action" value="cobro_ya_disconnect">
+							<?php wp_nonce_field( 'cobro_ya_disconnect' ); ?>
+							<?php submit_button( __( 'Disconnect store', 'cobro-ya' ), 'delete', 'submit', false ); ?>
+						</form>
 					</td>
 				</tr>
 			</table>
-			<?php submit_button( __( 'Connect', 'cobro-ya' ) ); ?>
+		</details>
+		<?php
+	}
+
+	/**
+	 * Renders the form that sends the pey webhook signing secret to the backend.
+	 *
+	 * @param string $button_label Submit button text.
+	 * @param string $button_type  "primary" or "secondary".
+	 * @return void
+	 */
+	private static function render_webhook_secret_form( $button_label, $button_type ) {
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="cobro_ya_webhook_secret">
+			<?php wp_nonce_field( 'cobro_ya_webhook_secret' ); ?>
+			<label class="screen-reader-text" for="cobro-ya-webhook-secret-<?php echo esc_attr( $button_type ); ?>"><?php esc_html_e( 'Webhook signing secret', 'cobro-ya' ); ?></label>
+			<input type="password" id="cobro-ya-webhook-secret-<?php echo esc_attr( $button_type ); ?>" name="webhook_secret" class="regular-text code" required autocomplete="off" placeholder="whsec_...">
+			<?php submit_button( $button_label, $button_type, 'submit', false ); ?>
+			<p class="description"><?php esc_html_e( 'It is stored encrypted in the Cobro Ya backend, not in WordPress.', 'cobro-ya' ); ?></p>
 		</form>
 		<?php
 	}
 
 	/**
-	 * Renders the status of a connected store, step 2 (webhook) and maintenance actions.
+	 * Tells whether the CoDi gateway is enabled in WooCommerce.
 	 *
-	 * @param array $settings Stored settings.
-	 * @return void
+	 * @return bool|null Null when WooCommerce is not active.
 	 */
-	private static function render_connected( array $settings ) {
-		?>
-		<table class="form-table" role="presentation">
-			<tr>
-				<th scope="row"><?php esc_html_e( 'Status', 'cobro-ya' ); ?></th>
-				<td>
-					<?php if ( $settings['webhook_configured'] ) : ?>
-						<strong style="color:#008a20;">&#10003; <?php esc_html_e( 'Ready to receive payments', 'cobro-ya' ); ?></strong>
-					<?php else : ?>
-						<strong style="color:#996800;"><?php esc_html_e( 'Connected, webhook pending', 'cobro-ya' ); ?></strong>
-					<?php endif; ?>
-				</td>
-			</tr>
-			<tr>
-				<th scope="row"><?php esc_html_e( 'Store ID', 'cobro-ya' ); ?></th>
-				<td><code><?php echo esc_html( $settings['merchant_id'] ); ?></code></td>
-			</tr>
-			<tr>
-				<th scope="row"><?php esc_html_e( 'Backend', 'cobro-ya' ); ?></th>
-				<td><code><?php echo esc_html( self::api_url() ); ?></code></td>
-			</tr>
-		</table>
+	private static function is_gateway_enabled() {
+		if ( ! class_exists( 'WC_Payment_Gateway' ) ) {
+			return null;
+		}
 
-		<h2><?php esc_html_e( 'Step 2: set up the webhook in pey', 'cobro-ya' ); ?></h2>
-		<ol>
-			<li><?php esc_html_e( 'In portal.pey.mx, open the API key you connected and set this webhook URL:', 'cobro-ya' ); ?></li>
-		</ol>
-		<p>
-			<input type="text" class="large-text code" readonly value="<?php echo esc_attr( $settings['webhook_url'] ); ?>" onclick="this.select();">
-		</p>
-		<ol start="2">
-			<li><?php esc_html_e( 'Copy the webhook signing secret (it starts with whsec_) and paste it here:', 'cobro-ya' ); ?></li>
-		</ol>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-			<input type="hidden" name="action" value="cobro_ya_webhook_secret">
-			<?php wp_nonce_field( 'cobro_ya_webhook_secret' ); ?>
-			<p>
-				<label class="screen-reader-text" for="cobro-ya-webhook-secret"><?php esc_html_e( 'Webhook signing secret', 'cobro-ya' ); ?></label>
-				<input type="password" id="cobro-ya-webhook-secret" name="webhook_secret" class="regular-text code" required autocomplete="off" placeholder="whsec_...">
-				<?php submit_button( __( 'Save secret', 'cobro-ya' ), 'primary', 'submit', false ); ?>
-			</p>
-		</form>
+		$gateway_settings = get_option( 'woocommerce_' . Cobro_Ya_Orders::GATEWAY_ID . '_settings', array() );
 
-		<?php if ( class_exists( 'WC_Payment_Gateway' ) ) : ?>
-			<h2><?php esc_html_e( 'Step 3: enable CoDi at checkout', 'cobro-ya' ); ?></h2>
-			<p>
-				<a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=cobro_ya' ) ); ?>">
-					<?php esc_html_e( 'Open the WooCommerce payment settings', 'cobro-ya' ); ?>
-				</a>
-			</p>
-		<?php endif; ?>
-
-		<h2><?php esc_html_e( 'Maintenance', 'cobro-ya' ); ?></h2>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-			<input type="hidden" name="action" value="cobro_ya_api_key">
-			<?php wp_nonce_field( 'cobro_ya_api_key' ); ?>
-			<p>
-				<label for="cobro-ya-new-api-key"><?php esc_html_e( 'Replace the pey API key', 'cobro-ya' ); ?></label><br>
-				<input type="password" id="cobro-ya-new-api-key" name="pey_api_key" class="regular-text code" required autocomplete="off">
-				<?php submit_button( __( 'Update key', 'cobro-ya' ), 'secondary', 'submit', false ); ?>
-			</p>
-		</form>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-			<input type="hidden" name="action" value="cobro_ya_disconnect">
-			<?php wp_nonce_field( 'cobro_ya_disconnect' ); ?>
-			<?php submit_button( __( 'Disconnect store', 'cobro-ya' ), 'delete', 'submit', false ); ?>
-		</form>
-		<?php
+		return is_array( $gateway_settings ) && isset( $gateway_settings['enabled'] ) && 'yes' === $gateway_settings['enabled'];
 	}
 
 	/**

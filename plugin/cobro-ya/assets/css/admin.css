@@ -1,0 +1,97 @@
+.cobro-ya-settings {
+	max-width: 760px;
+}
+
+.cobro-ya-card {
+	margin-top: 1em;
+	padding: 4px 20px 8px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.cobro-ya-ready {
+	margin: 1.5em 0 0;
+	color: #008a20;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.cobro-ya-steps {
+	margin: 1em 0 2em;
+	padding: 0;
+	list-style: none;
+	counter-reset: cobro-ya-step;
+}
+
+.cobro-ya-steps li {
+	position: relative;
+	margin: 0 0 8px;
+	padding: 14px 16px 14px 56px;
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	counter-increment: cobro-ya-step;
+}
+
+.cobro-ya-steps li::before {
+	content: counter(cobro-ya-step);
+	position: absolute;
+	top: 12px;
+	left: 16px;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	background: #dcdcde;
+	color: #50575e;
+	font-weight: 600;
+	line-height: 24px;
+	text-align: center;
+}
+
+.cobro-ya-steps li.is-done::before {
+	content: "\2713";
+	background: #008a20;
+	color: #fff;
+}
+
+.cobro-ya-steps li.is-current {
+	border-color: #2271b1;
+	box-shadow: 0 0 0 1px #2271b1;
+}
+
+.cobro-ya-steps li.is-current::before {
+	background: #2271b1;
+	color: #fff;
+}
+
+.cobro-ya-steps li:not(.is-done):not(.is-current) {
+	color: #646970;
+}
+
+.cobro-ya-steps li > strong {
+	display: block;
+	line-height: 24px;
+}
+
+.cobro-ya-steps .description {
+	margin-top: 4px;
+}
+
+.cobro-ya-advanced {
+	border-top: 1px solid #dcdcde;
+	padding-top: 1em;
+}
+
+.cobro-ya-advanced summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.cobro-ya-advanced .form-table th {
+	width: 180px;
+}
+
+.cobro-ya-advanced code {
+	word-break: break-all;
+}

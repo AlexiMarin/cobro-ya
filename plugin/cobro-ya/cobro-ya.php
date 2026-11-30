@@ -21,6 +21,7 @@ define( 'COBRO_YA_VERSION', '0.1.0' );
 define( 'COBRO_YA_FILE', __FILE__ );
 define( 'COBRO_YA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'COBRO_YA_URL', plugin_dir_url( __FILE__ ) );
+define( 'COBRO_YA_DEFAULT_API_URL', '' );
 
 require_once COBRO_YA_DIR . 'includes/class-settings.php';
 require_once COBRO_YA_DIR . 'includes/class-api-client.php';
