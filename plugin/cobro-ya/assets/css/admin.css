@@ -24,7 +24,7 @@
 	counter-reset: cobro-ya-step;
 }
 
-.cobro-ya-steps li {
+.cobro-ya-steps > li {
 	position: relative;
 	margin: 0 0 8px;
 	padding: 14px 16px 14px 56px;
@@ -34,7 +34,7 @@
 	counter-increment: cobro-ya-step;
 }
 
-.cobro-ya-steps li::before {
+.cobro-ya-steps > li::before {
 	content: counter(cobro-ya-step);
 	position: absolute;
 	top: 12px;
@@ -49,29 +49,42 @@
 	text-align: center;
 }
 
-.cobro-ya-steps li.is-done::before {
+.cobro-ya-steps > li.is-done::before {
 	content: "\2713";
 	background: #008a20;
 	color: #fff;
 }
 
-.cobro-ya-steps li.is-current {
+.cobro-ya-steps > li.is-current {
 	border-color: #2271b1;
 	box-shadow: 0 0 0 1px #2271b1;
 }
 
-.cobro-ya-steps li.is-current::before {
+.cobro-ya-steps > li.is-current::before {
 	background: #2271b1;
 	color: #fff;
 }
 
-.cobro-ya-steps li:not(.is-done):not(.is-current) {
+.cobro-ya-steps > li:not(.is-done):not(.is-current) {
 	color: #646970;
 }
 
-.cobro-ya-steps li > strong {
+.cobro-ya-steps > li > strong {
 	display: block;
 	line-height: 24px;
+}
+
+.cobro-ya-steps .cobro-ya-substeps {
+	margin: 10px 0 0 1.4em;
+	list-style: decimal;
+}
+
+.cobro-ya-steps .cobro-ya-substeps li {
+	margin: 0 0 12px;
+}
+
+.cobro-ya-steps .cobro-ya-substeps form {
+	margin-top: 6px;
 }
 
 .cobro-ya-steps .description {
