@@ -25,7 +25,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 	 */
 	public function __construct() {
 		$this->id                 = Cobro_Ya_Orders::GATEWAY_ID;
-		$this->method_title       = __( 'CoDi (Cobro Ya)', 'cobro-ya' );
+		$this->method_title       = __( 'Cobro Ya — CoDi® payments', 'cobro-ya' );
 		$this->method_description = __( 'Accept CoDi payments with pey. The money goes straight to your pey account.', 'cobro-ya' );
 		$this->has_fields         = true;
 		$this->supports           = array( 'products' );
@@ -56,7 +56,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 			'title'       => array(
 				'title'   => __( 'Title', 'cobro-ya' ),
 				'type'    => 'text',
-				'default' => __( 'CoDi', 'cobro-ya' ),
+				'default' => __( 'Pay with CoDi®', 'cobro-ya' ),
 			),
 			'description' => array(
 				'title'   => __( 'Description', 'cobro-ya' ),
@@ -234,7 +234,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 
 		?>
 		<section class="cobro-ya-payment" data-status="<?php echo esc_attr( $status ); ?>" data-status-url="<?php echo esc_url( $status_url ); ?>" data-expires-at="<?php echo esc_attr( (string) (int) $order->get_meta( Cobro_Ya_Orders::META_EXPIRES_AT ) ); ?>">
-			<h2 class="cobro-ya-payment__title"><?php esc_html_e( 'Pay with CoDi', 'cobro-ya' ); ?></h2>
+			<h2 class="cobro-ya-payment__title"><?php esc_html_e( 'Pay with CoDi®', 'cobro-ya' ); ?></h2>
 			<?php if ( 'paid' !== $status ) : ?>
 				<div class="cobro-ya-payment__pending">
 					<?php if ( self::METHOD_QR === $method && '' !== $qr_image ) : ?>

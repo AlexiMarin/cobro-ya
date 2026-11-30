@@ -1,6 +1,6 @@
 ( function ( registry, settingsApi, element, htmlEntities ) {
 	const settings = settingsApi.getSetting( 'cobro_ya_data', {} );
-	const title = htmlEntities.decodeEntities( settings.title || 'CoDi' );
+	const title = htmlEntities.decodeEntities( settings.title || 'CoDi®' );
 	const createElement = element.createElement;
 
 	/**
