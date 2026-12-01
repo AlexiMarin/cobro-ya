@@ -1,0 +1,21 @@
+{
+  "app": "uv run python -m infra.app",
+  "watch": {
+    "include": [
+      "infra/**",
+      "backend/src/**"
+    ]
+  },
+  "context": {
+    "stage": "dev",
+    "region": "mx-central-1",
+    "lambdaArchitecture": "arm64",
+    "apiDomain": "",
+    "apiDomainStep": "full",
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
+    "@aws-cdk/core:target-partitions": [
+      "aws"
+    ],
+    "@aws-cdk/core:defaultCrossStackReferences": "strong"
+  }
+}
