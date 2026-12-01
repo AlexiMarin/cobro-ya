@@ -1,0 +1,38 @@
+[project]
+name = "cobro-ya"
+version = "0.1.0"
+description = "Cobro Ya backend (AWS Lambda + API Gateway + DynamoDB) and its AWS CDK infrastructure."
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "aws-cdk-lib>=2.200",
+    "boto3>=1.35",
+    "constructs>=10.4",
+    "moto[dynamodb,kms,sqs]>=5.0",
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "standardwebhooks>=1.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests", "infra/tests"]
+pythonpath = ["backend/src", "."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "D"]
+ignore = ["D203", "D213", "S101", "D100", "D104"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/src/cobro_ya/pey.py" = ["S310"]
+"backend/src/cobro_ya/handlers/notify.py" = ["S310"]
+"backend/tests/*" = ["S105", "S106", "D", "E402", "E501"]
+"infra/tests/*" = ["D", "E501"]

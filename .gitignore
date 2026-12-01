@@ -1,3 +1,11 @@
 docs/
 vendor/
 demo/
+.venv/
+cdk.out/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+config.local.mk
+cdk.context.json
