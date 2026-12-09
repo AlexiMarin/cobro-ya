@@ -1,15 +1,21 @@
-"""Lambda fed by SQS: delivers signed payment notifications to the WordPress store, retrying with backoff."""
+"""Lambda fed by SQS: tells the store about payments, retrying with backoff.
+
+WordPress stores get a signed POST. Shopify orders are marked as paid through the Admin API, and orders whose CoDi
+payment window ended without a payment are cancelled.
+"""
 
 import json
 import time
 import urllib.error
 import urllib.request
 
-from cobro_ya import aws, charges, config, crypto, log, signing, store
+from cobro_ya import aws, charges, config, crypto, log, shopify, signing, store
 
 TIMEOUT_SECONDS = 8
 MAX_BACKOFF_SECONDS = 900
 PERMANENT_STATUSES = {400, 401, 403, 404, 405, 410, 422}
+SHOPIFY_CANCEL = "shopify_cancel"
+CANCEL_NOTE = "Cobro Ya: cancelado porque el QR CoDi expiró sin pago."
 
 
 class RetryLater(Exception):
@@ -34,11 +40,77 @@ def handler(event: dict, context) -> dict:
 
 
 def deliver(message: dict) -> None:
-    """Send one notification to the store. Permanent rejections are logged and dropped."""
+    """Process one queued message according to its kind and the sales channel of its charge."""
+    merchant_id = message["merchantId"]
+    charge_id = message["chargeId"]
+    charge = store.get_charge(merchant_id, charge_id)
+    if charge and charge.get("channel") == "shopify":
+        try:
+            if message.get("kind") == SHOPIFY_CANCEL:
+                cancel_shopify_order(charge)
+            else:
+                mark_shopify_order_paid(charge)
+        except shopify.ReauthorizeRequired as error:
+            raise RetryLater(f"shop must open the app again: {error.message}") from error
+        except shopify.ShopifyError as error:
+            if error.retryable:
+                raise RetryLater(error.message) from error
+            store.set_notify_status(merchant_id, charge_id, f"rejected:{error.status}")
+            log.error("shopify rejected the update", merchantId=merchant_id, chargeId=charge_id, error=error.message)
+        return
+    deliver_to_wordpress(message, charge)
+
+
+def mark_shopify_order_paid(charge: dict) -> None:
+    """Mark the Shopify order of a fully paid charge as paid; tag it when the order had already been cancelled."""
+    merchant_id, charge_id = charge["merchantId"], charge["chargeId"]
+    if charge.get("status") != "paid":
+        log.info("shopify order not fully paid yet", merchantId=merchant_id, chargeId=charge_id,
+                 status=charge.get("status"))
+        return
+    shop_record = store.get_shop(charge["shopDomain"])
+    if not shop_record:
+        log.error("payment for an unknown shop", merchantId=merchant_id, chargeId=charge_id)
+        return
+
+    order_id = charge["shopifyOrderId"]
+    if charge.get("shopifyCancelled"):
+        shopify.tag_late_payment(shop_record, order_id)
+        store.set_notify_status(merchant_id, charge_id, "late_payment")
+        log.error("payment received after the order was cancelled: refund it or reopen the order",
+                  merchantId=merchant_id, chargeId=charge_id, shop=charge["shopDomain"], orderId=order_id)
+        return
+
+    shopify.mark_paid(shop_record, order_id)
+    store.set_notify_status(merchant_id, charge_id, "delivered")
+    log.info("shopify order marked as paid", merchantId=merchant_id, chargeId=charge_id, orderId=order_id)
+
+
+def cancel_shopify_order(charge: dict) -> None:
+    """Cancel the Shopify order of a charge that expired unpaid, unless it was paid in the meantime."""
+    merchant_id, charge_id = charge["merchantId"], charge["chargeId"]
+    if charge.get("status") != "expired" or charge.get("shopifyCancelled"):
+        return
+    shop_record = store.get_shop(charge["shopDomain"])
+    if not shop_record:
+        return
+
+    order = shopify.get_order(shop_record, charge["shopifyOrderId"])
+    if not order or order.get("cancelledAt") or order.get("displayFinancialStatus") in {"PAID", "PARTIALLY_PAID"}:
+        log.info("shopify order left as is", merchantId=merchant_id, chargeId=charge_id,
+                 financialStatus=(order or {}).get("displayFinancialStatus"))
+        return
+
+    shopify.cancel_unpaid(shop_record, charge["shopifyOrderId"], CANCEL_NOTE)
+    store.update_charge(merchant_id, charge_id, {"shopifyCancelled": True})
+    log.info("shopify order cancelled", merchantId=merchant_id, chargeId=charge_id, orderId=charge["shopifyOrderId"])
+
+
+def deliver_to_wordpress(message: dict, charge: dict | None) -> None:
+    """Send one signed notification to a WordPress store. Permanent rejections are logged and dropped."""
     merchant_id = message["merchantId"]
     charge_id = message["chargeId"]
     merchant = store.get_merchant(merchant_id)
-    charge = store.get_charge(merchant_id, charge_id)
     if not merchant or not charge or not merchant.get("notifyUrl"):
         log.warning("notification dropped", merchantId=merchant_id, chargeId=charge_id, reason="missing data")
         return

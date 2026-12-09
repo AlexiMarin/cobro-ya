@@ -2,6 +2,9 @@
 
 Each charge is checked against pey once shortly after it expires and once more a few minutes later; after that it is
 marked as expired. Charges confirmed by a webhook leave the pending index and are never checked.
+
+Shopify charges are closed after the first check, because their order holds stock: when pey confirms there was no
+payment, the order is cancelled and its items go back in stock.
 """
 
 import time
@@ -55,10 +58,14 @@ def check(merchant_id: str, charge_id: str, now: int) -> None:
     if charge["status"] == "paid":
         return
 
-    if int(charge.get("checks", 0)) + 1 >= MAX_CHECKS:
+    shopify_order = charge.get("channel") == "shopify"
+    max_checks = 1 if shopify_order else MAX_CHECKS
+    if int(charge.get("checks", 0)) + 1 >= max_checks:
         final_status = "partial" if charge["status"] == "partial" else "expired"
         store.set_charge_status(merchant_id, charge_id, final_status, keep_pending=False)
         log.info("charge closed", merchantId=merchant_id, chargeId=charge_id, status=final_status)
+        if shopify_order and final_status == "expired":
+            charges.enqueue_shopify_cancel(merchant_id, charge_id)
         return
 
     store.schedule_check(merchant_id, charge_id, now + charges.FINAL_CHECK_DELAY)
