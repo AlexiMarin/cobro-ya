@@ -7,6 +7,7 @@ Items:
     MERCHANT#{id} / IDEM#{key}       idempotency of charge creation
     PEYREF#{pey id} / REF            pey identifier (QR id, transaction id, payment link id) -> charge
     MERCHANT#{id} / WEBHOOK#{id}     pey webhook deliveries already processed
+    SHOP#{domain} / SHOP             Shopify shop: merchant id, OAuth tokens (encrypted with KMS), payment window
 """
 
 import time
@@ -135,6 +136,12 @@ def complete_idempotency(merchant_id: str, key: str, charge_id: str, qr_image: s
     )
 
 
+def get_idempotency(merchant_id: str, key: str) -> dict | None:
+    """Return an idempotency record, or None when the key was never used."""
+    item = aws.table().get_item(Key={"pk": f"MERCHANT#{merchant_id}", "sk": f"IDEM#{key}"}, ConsistentRead=True)
+    return plain(item.get("Item"))
+
+
 def release_idempotency(merchant_id: str, key: str) -> None:
     """Free an idempotency key whose charge could not be created, so the caller can retry."""
     aws.table().delete_item(Key={"pk": f"MERCHANT#{merchant_id}", "sk": f"IDEM#{key}"})
@@ -201,6 +208,19 @@ def set_charge_status(merchant_id: str, charge_id: str, status: str, keep_pendin
     )
 
 
+def update_charge(merchant_id: str, charge_id: str, fields: dict) -> None:
+    """Set attributes of an existing charge."""
+    names = {f"#f{i}": name for i, name in enumerate(fields)}
+    values = {f":v{i}": value for i, value in enumerate(fields.values())}
+    aws.table().update_item(
+        Key=charge_key(merchant_id, charge_id),
+        UpdateExpression="SET " + ", ".join(f"#f{i} = :v{i}" for i in range(len(fields))),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+        ConditionExpression="attribute_exists(pk)",
+    )
+
+
 def schedule_check(merchant_id: str, charge_id: str, next_check_at: int) -> None:
     """Set when the reconciler should look at a charge again."""
     aws.table().update_item(
@@ -242,3 +262,58 @@ def mark_webhook_seen(merchant_id: str, webhook_id: str) -> None:
         "sk": f"WEBHOOK#{webhook_id}",
         "ttl": int(time.time()) + WEBHOOK_TTL_SECONDS,
     })
+
+
+def shop_key(shop: str) -> dict:
+    """Return the key of a Shopify shop."""
+    return {"pk": f"SHOP#{shop}", "sk": "SHOP"}
+
+
+def get_shop(shop: str) -> dict | None:
+    """Return a Shopify shop."""
+    return plain(aws.table().get_item(Key=shop_key(shop), ConsistentRead=True).get("Item"))
+
+
+def save_shop(shop: str, fields: dict) -> None:
+    """Create or update a Shopify shop with the given attributes (used after OAuth)."""
+    fields = {**fields, "shop": shop, "updatedAt": int(time.time())}
+    names = {f"#f{i}": name for i, name in enumerate(fields)}
+    values = {f":v{i}": value for i, value in enumerate(fields.values())}
+    values[":now"] = fields["updatedAt"]
+    expression = "SET " + ", ".join(f"#f{i} = :v{i}" for i in range(len(fields)))
+    expression += ", installedAt = if_not_exists(installedAt, :now)"
+    aws.table().update_item(
+        Key=shop_key(shop),
+        UpdateExpression=expression,
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+    )
+
+
+def update_shop(shop: str, fields: dict) -> None:
+    """Set attributes of an existing Shopify shop."""
+    fields = {**fields, "updatedAt": int(time.time())}
+    names = {f"#f{i}": name for i, name in enumerate(fields)}
+    values = {f":v{i}": value for i, value in enumerate(fields.values())}
+    aws.table().update_item(
+        Key=shop_key(shop),
+        UpdateExpression="SET " + ", ".join(f"#f{i} = :v{i}" for i in range(len(fields))),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+        ConditionExpression="attribute_exists(pk)",
+    )
+
+
+def forget_shop_tokens(shop: str) -> None:
+    """Delete the OAuth tokens of a shop that uninstalled the app; its merchant link and settings are kept."""
+    aws.table().update_item(
+        Key=shop_key(shop),
+        UpdateExpression="REMOVE accessToken, refreshToken, accessTokenExpiresAt, refreshTokenExpiresAt "
+                         "SET uninstalledAt = :now",
+        ExpressionAttributeValues={":now": int(time.time())},
+    )
+
+
+def delete_shop(shop: str) -> None:
+    """Delete everything stored about a shop (shop/redact)."""
+    aws.table().delete_item(Key=shop_key(shop))

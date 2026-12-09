@@ -78,8 +78,11 @@ def validate_request(body: dict) -> dict:
     return request
 
 
-def create(merchant: dict, body: dict, idempotency_key: str) -> dict:
-    """Create a charge in pey and store it. A repeated idempotency key returns the charge it created."""
+def create(merchant: dict, body: dict, idempotency_key: str, extra: dict | None = None) -> dict:
+    """Create a charge in pey and store it. A repeated idempotency key returns the charge it created.
+
+    extra holds channel fields stored with the charge, such as {"channel": "shopify", "shopDomain": ...}.
+    """
     request = validate_request(body)
     merchant_id = merchant["merchantId"]
 
@@ -117,6 +120,7 @@ def create(merchant: dict, body: dict, idempotency_key: str) -> dict:
         "expiresAt": expires_at,
         "GSI1PK": store.PENDING,
         "GSI1SK": expires_at + FIRST_CHECK_DELAY,
+        **(extra or {}),
     }
     for field in ("qrString", "paymentUrl"):
         if created.get(field):
@@ -201,8 +205,16 @@ def record_payment(merchant_id: str, charge_id: str, transaction_id: str, amount
 
 
 def enqueue_notification(merchant_id: str, charge_id: str, transaction_id: str) -> None:
-    """Queue the signed notification to the store."""
+    """Queue the notification of a payment to the store."""
     aws.sqs().send_message(
         QueueUrl=config.notify_queue_url(),
         MessageBody=json.dumps({"merchantId": merchant_id, "chargeId": charge_id, "transactionId": transaction_id}),
+    )
+
+
+def enqueue_shopify_cancel(merchant_id: str, charge_id: str) -> None:
+    """Queue the cancellation of a Shopify order whose CoDi payment window ended without a payment."""
+    aws.sqs().send_message(
+        QueueUrl=config.notify_queue_url(),
+        MessageBody=json.dumps({"kind": "shopify_cancel", "merchantId": merchant_id, "chargeId": charge_id}),
     )

@@ -31,7 +31,13 @@ def sqs():
     return boto3.client("sqs")
 
 
+@functools.cache
+def ssm():
+    """Return the SSM client, used to read the Shopify app secret."""
+    return boto3.client("ssm")
+
+
 def reset() -> None:
     """Forget every cached client (used by tests)."""
-    for factory in (table, dynamodb_client, kms, sqs):
+    for factory in (table, dynamodb_client, kms, sqs, ssm):
         factory.cache_clear()

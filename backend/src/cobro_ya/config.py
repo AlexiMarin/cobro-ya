@@ -36,3 +36,28 @@ def allow_http_notify() -> bool:
 def allow_private_notify() -> bool:
     """Tell whether notification URLs may point to private networks (tests only)."""
     return os.environ.get("ALLOW_PRIVATE_NOTIFY", "false").lower() == "true"
+
+
+def shopify_api_key() -> str:
+    """Return the client ID of the Shopify app, or an empty string when Shopify is not enabled."""
+    return os.environ.get("SHOPIFY_API_KEY", "")
+
+
+def shopify_api_secret() -> str:
+    """Return the client secret of the Shopify app when given directly (tests and local runs only)."""
+    return os.environ.get("SHOPIFY_API_SECRET", "")
+
+
+def shopify_secret_parameter() -> str:
+    """Return the SSM SecureString parameter that holds the client secret of the Shopify app."""
+    return os.environ.get("SHOPIFY_SECRET_PARAMETER", "")
+
+
+def shopify_api_version() -> str:
+    """Return the Shopify API version; it must match api_version in shopify.extension.toml."""
+    return os.environ.get("SHOPIFY_API_VERSION", "2026-10")
+
+
+def shopify_scopes() -> str:
+    """Return the access scopes requested when a shop installs the app."""
+    return os.environ.get("SHOPIFY_SCOPES", "read_orders,write_orders")
