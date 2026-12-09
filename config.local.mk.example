@@ -3,3 +3,6 @@ STAGE = dev
 API_DOMAIN =
 API_DOMAIN_STEP = full
 ALARM_EMAIL =
+# Shopify app (optional): client ID from the Dev Dashboard and the ApiUrl output of make deploy.
+SHOPIFY_API_KEY =
+API_URL =

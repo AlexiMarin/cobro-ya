@@ -9,3 +9,7 @@ __pycache__/
 dist/
 config.local.mk
 cdk.context.json
+node_modules/
+shopify/shopify.app.toml
+shopify/extensions/*/src/config.js
+shopify/.shopify/
