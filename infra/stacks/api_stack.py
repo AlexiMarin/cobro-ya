@@ -1,4 +1,4 @@
-"""HTTP API, Lambda functions, notification queue, reconcile schedule and alarms."""
+"""HTTP API, Lambda functions, notification queue, reconcile schedule and alarms (plus the optional Shopify app)."""
 
 from pathlib import Path
 
@@ -9,6 +9,7 @@ from aws_cdk import aws_certificatemanager as acm
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cloudwatch_actions as cloudwatch_actions
 from aws_cdk import aws_dynamodb as dynamodb
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_kms as kms
 from aws_cdk import aws_lambda as lambda_
 from aws_cdk import aws_lambda_event_sources as event_sources
@@ -31,6 +32,17 @@ PLUGIN_ROUTES = (
     (apigw.HttpMethod.GET, "/v1/charges/{chargeId}"),
     (apigw.HttpMethod.GET, "/v1/transactions"),
 )
+SHOPIFY_ROUTES = (
+    (apigw.HttpMethod.GET, "/shopify/install"),
+    (apigw.HttpMethod.GET, "/shopify/callback"),
+    (apigw.HttpMethod.GET, "/shopify/setup"),
+    (apigw.HttpMethod.POST, "/shopify/setup"),
+    (apigw.HttpMethod.OPTIONS, "/shopify/charge"),
+    (apigw.HttpMethod.GET, "/shopify/charge"),
+    (apigw.HttpMethod.GET, "/shopify/qr/{token}"),
+    (apigw.HttpMethod.POST, "/shopify/webhooks"),
+)
+SHOPIFY_API_VERSION = "2026-10"
 
 
 class ApiStack(cdk.Stack):
@@ -47,9 +59,14 @@ class ApiStack(cdk.Stack):
         alarm_email: str = "",
         api_domain: str = "",
         hosted_zone: route53.IHostedZone | None = None,
+        shopify_api_key: str = "",
         **kwargs,
     ):
-        """Create the four functions (api, webhook, notify, reconcile) and wire them to their triggers."""
+        """Create the four functions (api, webhook, notify, reconcile) and wire them to their triggers.
+
+        With shopify_api_key (the client ID of the Shopify app) a fifth function serves the /shopify routes. Its client
+        secret is read at runtime from the SSM SecureString parameter /cobro-ya/{stage}/shopify-api-secret.
+        """
         super().__init__(scope, construct_id, **kwargs)
         self.stage = stage
 
@@ -79,6 +96,13 @@ class ApiStack(cdk.Stack):
             "ALLOW_HTTP_NOTIFY": "true" if stage == "dev" else "false",
             "LOG_LEVEL": "INFO",
         }
+        shopify_secret_parameter = f"/cobro-ya/{stage}/shopify-api-secret"
+        if shopify_api_key:
+            environment.update({
+                "SHOPIFY_API_KEY": shopify_api_key,
+                "SHOPIFY_SECRET_PARAMETER": shopify_secret_parameter,
+                "SHOPIFY_API_VERSION": SHOPIFY_API_VERSION,
+            })
 
         api_function = self._function("Api", "api", environment, timeout=15)
         webhook_function = self._function("Webhook", "webhook", environment, timeout=10)
@@ -92,6 +116,22 @@ class ApiStack(cdk.Stack):
             key.grant_decrypt(function)
         notify_queue.grant_send_messages(webhook_function)
         notify_queue.grant_send_messages(reconcile_function)
+        functions = {"Api": api_function, "Webhook": webhook_function, "Notify": notify_function,
+                     "Reconcile": reconcile_function}
+
+        shopify_function = None
+        if shopify_api_key:
+            shopify_function = self._function("Shopify", "shopify", environment, timeout=15)
+            functions["Shopify"] = shopify_function
+            table.grant_read_write_data(shopify_function)
+            # Notify refreshes the expiring Shopify tokens, so it encrypts the new ones.
+            key.grant_encrypt_decrypt(shopify_function)
+            key.grant_encrypt_decrypt(notify_function)
+            notify_queue.grant_send_messages(shopify_function)
+            secret_arn = self.format_arn(service="ssm", resource="parameter",
+                                         resource_name=shopify_secret_parameter.lstrip("/"))
+            for function in (shopify_function, notify_function):
+                function.add_to_role_policy(iam.PolicyStatement(actions=["ssm:GetParameter"], resources=[secret_arn]))
 
         notify_function.add_event_source(
             event_sources.SqsEventSource(
@@ -134,6 +174,10 @@ class ApiStack(cdk.Stack):
             methods=[apigw.HttpMethod.POST],
             integration=integrations.HttpLambdaIntegration("WebhookIntegration", webhook_function),
         )
+        if shopify_function is not None:
+            shopify_integration = integrations.HttpLambdaIntegration("ShopifyIntegration", shopify_function)
+            for method, path in SHOPIFY_ROUTES:
+                http_api.add_routes(path=path, methods=[method], integration=shopify_integration)
 
         # Route settings name the route by key, so the stage must be created after that route.
         stage_resource = default_stage.node.default_child
@@ -142,13 +186,7 @@ class ApiStack(cdk.Stack):
         }
         stage_resource.node.add_dependency(routes["POST /v1/merchants"])
 
-        self._alarms(
-            alarm_email,
-            http_api,
-            dead_letters,
-            {"Api": api_function, "Webhook": webhook_function, "Notify": notify_function,
-             "Reconcile": reconcile_function},
-        )
+        self._alarms(alarm_email, http_api, dead_letters, functions)
 
         api_url = http_api.api_endpoint
         if api_domain:
@@ -158,6 +196,13 @@ class ApiStack(cdk.Stack):
 
         cdk.CfnOutput(self, "ApiUrl", value=api_url, description="Backend URL for the plugin.")
         cdk.CfnOutput(self, "NotifyDeadLetterQueue", value=dead_letters.queue_url)
+        if shopify_function is not None:
+            cdk.CfnOutput(self, "ShopifyAppUrl", value=f"{api_url}/shopify/install",
+                          description="application_url of shopify/shopify.app.toml.")
+            cdk.CfnOutput(self, "ShopifyRedirectUrl", value=f"{api_url}/shopify/callback",
+                          description="auth.redirect_urls of shopify/shopify.app.toml.")
+            cdk.CfnOutput(self, "ShopifySecretParameter", value=shopify_secret_parameter,
+                          description="Store the client secret of the Shopify app here (make shopify-secret).")
 
     def _custom_domain(self, api_domain: str, hosted_zone: route53.IHostedZone, http_api: apigw.HttpApi,
                        stage: apigw.IHttpStage) -> str:

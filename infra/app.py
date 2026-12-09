@@ -30,6 +30,7 @@ def build(app: cdk.App) -> None:
         api_domain=api_domain if api_domain_step == "full" else "",
         hosted_zone=data.hosted_zone,
         alarm_email=app.node.try_get_context("alarmEmail") or "",
+        shopify_api_key=str(app.node.try_get_context("shopifyApiKey") or "").strip(),
         env=environment,
     )
     cdk.Tags.of(app).add("project", "cobro-ya")

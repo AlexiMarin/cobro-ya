@@ -1,3 +1,5 @@
+import json
+
 import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Match, Template
@@ -160,3 +162,36 @@ def test_invalid_domain_settings_are_rejected():
         templates(apiDomain=TEST_DOMAIN, apiDomainStep="all")
     with pytest.raises(ValueError):
         templates(apiDomain="https://api.example.com/")
+
+
+def test_without_shopify_there_is_no_shopify_function_or_routes():
+    _, api = templates()
+    routes = {resource["Properties"]["RouteKey"] for resource in api.find_resources("AWS::ApiGatewayV2::Route").values()}
+    assert not any("/shopify/" in route for route in routes)
+    assert all("SHOPIFY_API_KEY" not in variables for variables in function_environments(api))
+
+
+def test_shopify_adds_function_routes_and_secret_access():
+    _, api = templates(shopifyApiKey="client-123")
+    functions = api.find_resources("AWS::Lambda::Function")
+    assert len(functions) == 5
+    handlers = {resource["Properties"]["Handler"] for resource in functions.values()}
+    assert "cobro_ya.handlers.shopify.handler" in handlers
+
+    routes = {resource["Properties"]["RouteKey"] for resource in api.find_resources("AWS::ApiGatewayV2::Route").values()}
+    assert {"GET /shopify/install", "GET /shopify/callback", "GET /shopify/setup", "POST /shopify/setup",
+            "OPTIONS /shopify/charge", "GET /shopify/charge", "GET /shopify/qr/{token}",
+            "POST /shopify/webhooks"} <= routes
+
+    api.has_resource_properties("AWS::Lambda::Function", {
+        "Handler": "cobro_ya.handlers.shopify.handler",
+        "Environment": {"Variables": Match.object_like({
+            "SHOPIFY_API_KEY": "client-123",
+            "SHOPIFY_SECRET_PARAMETER": "/cobro-ya/dev/shopify-api-secret",
+            "SHOPIFY_API_VERSION": "2026-10",
+        })},
+    })
+    policies = json.dumps(api.find_resources("AWS::IAM::Policy"))
+    assert policies.count("ssm:GetParameter") == 2
+    assert "parameter/cobro-ya/dev/shopify-api-secret" in policies
+    assert {"ShopifyAppUrl", "ShopifyRedirectUrl", "ShopifySecretParameter"} <= set(api.find_outputs("*"))
