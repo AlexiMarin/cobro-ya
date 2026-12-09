@@ -1,10 +1,8 @@
 """Lambda behind the /v1 routes used by the WordPress plugin."""
 
-import time
-
-from cobro_ya import apigw, auth, charges, config, crypto, ids, log, store, urls
+from cobro_ya import apigw, auth, charges, config, log, merchants, store, urls
 from cobro_ya.errors import ApiError
-from cobro_ya.pey import PeyClient, PeyError
+from cobro_ya.pey import PeyError
 
 
 def handler(event: dict, context) -> dict:
@@ -28,32 +26,10 @@ def register_merchant(event: dict) -> dict:
     site_url = urls.validate_store_url(str(body.get("siteUrl") or ""), "siteUrl")
     notify_url = urls.validate_store_url(str(body.get("notifyUrl") or ""), "notifyUrl")
 
-    _validate_api_key(api_key)
-
-    merchant_id = ids.new_id("m")
-    site_token = ids.new_site_token()
-    notify_secret = ids.new_secret()
-
-    store.create_merchant(
-        {
-            "merchantId": merchant_id,
-            "apiKey": crypto.encrypt(api_key, merchant_id, "apiKey"),
-            "notifySecret": crypto.encrypt(notify_secret, merchant_id, "notifySecret"),
-            "tokenHash": ids.hash_token(site_token),
-            "siteUrl": site_url,
-            "notifyUrl": notify_url,
-            "webhookConfigured": False,
-            "createdAt": _now(),
-        },
-        ids.hash_token(site_token),
-    )
-    log.info("merchant registered", merchantId=merchant_id, siteUrl=site_url)
-
+    created = merchants.register(api_key, site_url, notify_url)
     return apigw.response(201, {
-        "merchantId": merchant_id,
-        "siteToken": site_token,
-        "notifySecret": notify_secret,
-        "webhookUrl": _webhook_url(event, merchant_id),
+        **created,
+        "webhookUrl": _webhook_url(event, created["merchantId"]),
         "webhookConfigured": False,
     })
 
@@ -73,18 +49,11 @@ def update_merchant(event: dict) -> dict:
     remove: tuple[str, ...] = ()
 
     if "peyApiKey" in body:
-        api_key = str(body["peyApiKey"] or "").strip()
-        _validate_api_key(api_key)
-        fields["apiKey"] = crypto.encrypt(api_key, merchant_id, "apiKey")
-        fields["webhookConfigured"] = False
-        remove = ("webhookSecret",)
+        changes, remove = merchants.api_key_fields(merchant_id, str(body["peyApiKey"] or "").strip())
+        fields.update(changes)
 
     if "webhookSecret" in body:
-        secret = str(body["webhookSecret"] or "").strip()
-        if not secret.startswith("whsec_"):
-            raise ApiError(400, "INVALID_PARAMETER", "webhookSecret must start with whsec_.")
-        fields["webhookSecret"] = crypto.encrypt(secret, merchant_id, "webhookSecret")
-        fields["webhookConfigured"] = True
+        fields.update(merchants.webhook_secret_fields(merchant_id, str(body["webhookSecret"] or "").strip()))
         remove = ()
 
     for field in ("siteUrl", "notifyUrl"):
@@ -129,17 +98,6 @@ def list_transactions(event: dict) -> dict:
     return apigw.response(200, {"items": page.get("items") or [], "nextToken": page.get("nextToken")})
 
 
-def _validate_api_key(api_key: str) -> None:
-    if not api_key:
-        raise ApiError(400, "INVALID_API_KEY", "Enter your pey API key.")
-    try:
-        PeyClient(api_key).list_transactions()
-    except PeyError as error:
-        if error.status in {401, 403}:
-            raise ApiError(400, "INVALID_API_KEY", "pey did not accept this API key.") from error
-        raise ApiError(502, "PEY_UNAVAILABLE", "Could not validate the API key with pey. Retry in a moment.") from error
-
-
 def _public_merchant(event: dict, merchant: dict) -> dict:
     return {
         "merchantId": merchant["merchantId"],
@@ -150,10 +108,6 @@ def _public_merchant(event: dict, merchant: dict) -> dict:
 
 def _webhook_url(event: dict, merchant_id: str) -> str:
     return f"{apigw.base_url(event, config.public_api_url())}/v1/webhooks/{merchant_id}"
-
-
-def _now() -> int:
-    return int(time.time())
 
 
 ROUTES = {
