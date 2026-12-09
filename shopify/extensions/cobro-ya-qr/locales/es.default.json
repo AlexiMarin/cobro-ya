@@ -1,0 +1,16 @@
+{
+  "loading": "Preparando tu código QR de pago…",
+  "payHeading": "Paga {{amount}} con CoDi®",
+  "payText": "Abre la app de tu banco, elige pagar con CoDi® y escanea este código.",
+  "qrAlt": "Código QR CoDi para pagar tu pedido",
+  "timeLeft": "Tiempo para pagar: {{time}}",
+  "waiting": "Esta página se actualiza sola cuando recibimos tu pago.",
+  "paidHeading": "Pago recibido",
+  "paidText": "Gracias. Tu pago con CoDi® quedó confirmado.",
+  "expiredHeading": "El tiempo para pagar terminó",
+  "expiredText": "El código QR expiró sin pago. Tu pedido se cancelará y no se te cobrará nada; puedes volver a hacer tu compra.",
+  "partialHeading": "Pago incompleto",
+  "partialText": "Recibimos {{paid}} de {{total}}. Comunícate con la tienda para completar tu pedido.",
+  "errorHeading": "No pudimos cargar tu código QR",
+  "errorText": "Lo intentaremos de nuevo en unos segundos."
+}

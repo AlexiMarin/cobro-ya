@@ -1,0 +1,20 @@
+# Checkout UI extension: shows the CoDi QR of the order on the Thank you and Order status pages.
+api_version = "2026-10"
+
+[[extensions]]
+name = "Cobro Ya"
+handle = "cobro-ya-qr"
+type = "ui_extension"
+
+  [extensions.capabilities]
+  # Calls the Cobro Ya backend. Request it once in the Dev Dashboard (Settings > Access requests); it is
+  # approved automatically.
+  network_access = true
+
+  [[extensions.targeting]]
+  module = "./src/ThankYouQr.jsx"
+  target = "purchase.thank-you.block.render"
+
+  [[extensions.targeting]]
+  module = "./src/OrderStatusQr.jsx"
+  target = "customer-account.order-status.block.render"
