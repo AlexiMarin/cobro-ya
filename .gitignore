@@ -13,3 +13,4 @@ node_modules/
 shopify/shopify.app.toml
 shopify/extensions/*/src/config.js
 shopify/.shopify/
+.env
