@@ -3,7 +3,7 @@ Tags: codi, payments, woocommerce, mexico, pey
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,6 +16,7 @@ Cobro Ya adds CoDi (Banxico) as a payment method in WooCommerce, using the pey A
 * **QR code on screen**: the customer scans it with their bank app.
 * **Payment request to the phone**: the customer accepts it in their bank app.
 * **pey payment page**: CoDi plus cards, Apple Pay and Google Pay when enabled in pey.
+* Offer several methods and let the customer choose at checkout. If the phone request does not arrive, the customer can switch to a QR code for the same order.
 * Live payment status on the order received page; the order is marked as paid automatically.
 * Works with the classic and the block-based checkout, and with High-Performance Order Storage.
 * Each store uses its own pey API key. The key is stored encrypted in the Cobro Ya backend and never saved in WordPress.
@@ -42,6 +43,11 @@ A CoDi QR can be paid more than once until it expires. Cobro Ya records every pa
 This plugin sends order data (order id, amount, concept and, for phone payments, the customer's phone number) to the Cobro Ya backend, which creates the charge with pey (https://pey.mx). Your pey API key is sent once, when you connect the store.
 
 == Changelog ==
+
+= 0.2.0 =
+* The store can offer several payment methods; the customer chooses at checkout. QR code and phone request are offered by default.
+* "Didn't get it? Show a QR code" button for customers waiting for a phone request.
+* The phone field is prefilled with the billing phone.
 
 = 0.1.0 =
 * First version: QR, phone payment request and payment page; classic and block checkout.
