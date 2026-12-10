@@ -26,6 +26,10 @@
 	opacity: 0.75;
 }
 
+.cobro-ya-payment__error {
+	color: #b32d2e;
+}
+
 .cobro-ya-payment__state {
 	margin-bottom: 0;
 	font-weight: 600;

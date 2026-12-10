@@ -87,6 +87,48 @@
 			} );
 	}
 
+	/**
+	 * Asks the store for a QR code when the phone request did not arrive, then reloads the page to show it.
+	 *
+	 * @param {Event} event Click on the switch button.
+	 */
+	function switchToQr( event ) {
+		const button = event.currentTarget;
+		const errorNode = panel.querySelector( '.cobro-ya-payment__error' );
+
+		button.disabled = true;
+		if ( errorNode ) {
+			errorNode.hidden = true;
+		}
+
+		window
+			.fetch( panel.dataset.qrUrl, {
+				method: 'POST',
+				credentials: 'same-origin',
+				cache: 'no-store',
+				headers: { Accept: 'application/json' },
+			} )
+			.then( function ( response ) {
+				if ( ! response.ok ) {
+					throw new Error( 'HTTP ' + response.status );
+				}
+				window.location.reload();
+			} )
+			.catch( function () {
+				button.disabled = false;
+				if ( errorNode ) {
+					errorNode.textContent = strings.qrError || '';
+					errorNode.hidden = false;
+				}
+			} );
+	}
+
+	const switchButton = panel.querySelector( '.cobro-ya-payment__switch' );
+
+	if ( switchButton && panel.dataset.qrUrl ) {
+		switchButton.addEventListener( 'click', switchToQr );
+	}
+
 	updateCountdown();
 	countdownTimer = window.setInterval( updateCountdown, 1000 );
 	window.setTimeout( poll, minDelay );

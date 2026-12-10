@@ -49,6 +49,75 @@ class Cobro_Ya_Rest {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE_V1,
+			'/orders/(?P<id>\d+)/qr',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( __CLASS__, 'handle_switch_to_qr' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'key' => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Creates a CoDi QR code for an order whose customer did not get the phone request. The earlier request stays valid until it expires; a payment of both is recorded and noted on the order.
+	 *
+	 * @param WP_REST_Request $request Request with the order id and the order key.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function handle_switch_to_qr( WP_REST_Request $request ) {
+		$order = self::order_for_customer( $request );
+
+		if ( ! $order ) {
+			return new WP_Error( 'cobro_ya_not_found', 'Order not found.', array( 'status' => 404 ) );
+		}
+
+		$gateways = WC()->payment_gateways()->payment_gateways();
+		$gateway  = $gateways[ Cobro_Ya_Orders::GATEWAY_ID ] ?? null;
+
+		if (
+			! $gateway instanceof Cobro_Ya_Gateway
+			|| Cobro_Ya_Gateway::METHOD_PUSH !== (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD )
+			|| ! $gateway->can_switch_to_qr( $order )
+		) {
+			return new WP_Error( 'cobro_ya_not_allowed', 'A QR code is not available for this order.', array( 'status' => 409 ) );
+		}
+
+		$charge = $gateway->start_charge( $order, Cobro_Ya_Gateway::METHOD_QR );
+
+		if ( is_wp_error( $charge ) ) {
+			return new WP_Error( 'cobro_ya_charge_failed', $charge->get_error_message(), array( 'status' => 502 ) );
+		}
+
+		return self::no_store( array( 'method' => Cobro_Ya_Gateway::METHOD_QR ) );
+	}
+
+	/**
+	 * Returns the order of the request when it is paid with this gateway and the order key matches, so only its customer can use it.
+	 *
+	 * @param WP_REST_Request $request Request with the order id and the order key.
+	 * @return WC_Order|null
+	 */
+	private static function order_for_customer( WP_REST_Request $request ) {
+		$order = class_exists( 'WooCommerce' ) ? wc_get_order( absint( $request['id'] ) ) : null;
+
+		if (
+			! $order instanceof WC_Order
+			|| Cobro_Ya_Orders::GATEWAY_ID !== $order->get_payment_method()
+			|| ! hash_equals( $order->get_order_key(), (string) $request->get_param( 'key' ) )
+		) {
+			return null;
+		}
+
+		return $order;
 	}
 
 	/**
@@ -113,13 +182,9 @@ class Cobro_Ya_Rest {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function handle_order_status( WP_REST_Request $request ) {
-		$order = class_exists( 'WooCommerce' ) ? wc_get_order( absint( $request['id'] ) ) : null;
+		$order = self::order_for_customer( $request );
 
-		if (
-			! $order instanceof WC_Order
-			|| Cobro_Ya_Orders::GATEWAY_ID !== $order->get_payment_method()
-			|| ! hash_equals( $order->get_order_key(), (string) $request->get_param( 'key' ) )
-		) {
+		if ( ! $order ) {
 			return new WP_Error( 'cobro_ya_not_found', 'Order not found.', array( 'status' => 404 ) );
 		}
 
