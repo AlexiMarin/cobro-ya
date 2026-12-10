@@ -7,6 +7,8 @@ API_DOMAIN_STEP ?= full
 ALARM_EMAIL ?=
 SHOPIFY_API_KEY ?=
 API_URL ?=
+# Region of the backend (cdk.json): the Shopify secret must live where its Lambda runs.
+REGION ?= $(shell sed -n 's/.*"region": *"\([^"]*\)".*/\1/p' cdk.json)
 CDK = npx --yes aws-cdk@2
 CDK_ARGS = -c stage=$(STAGE) \
 	$(if $(PROFILE),--profile $(PROFILE),) \
@@ -60,9 +62,9 @@ help-domain:
 shopify-secret:
 	@test -n "$(SHOPIFY_API_KEY)" || (echo "Set SHOPIFY_API_KEY (client ID of the Shopify app) in config.local.mk"; exit 1)
 	@read -s -p "Client secret of the Shopify app: " secret && echo && \
-	aws ssm put-parameter --type SecureString --overwrite $(if $(PROFILE),--profile $(PROFILE),) \
+	aws ssm put-parameter --type SecureString --overwrite --region $(REGION) $(if $(PROFILE),--profile $(PROFILE),) \
 		--name /cobro-ya/$(STAGE)/shopify-api-secret --value "$$secret" > /dev/null && \
-	echo "Saved in SSM: /cobro-ya/$(STAGE)/shopify-api-secret"
+	echo "Saved in SSM ($(REGION)): /cobro-ya/$(STAGE)/shopify-api-secret"
 
 shopify-config:
 	@test -n "$(SHOPIFY_API_KEY)" -a -n "$(API_URL)" || \
