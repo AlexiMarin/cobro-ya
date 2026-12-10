@@ -37,6 +37,7 @@ def handler(event: dict, context) -> dict:
             raise ApiError(404, "NOT_FOUND", "Route not found.")
         return route(event)
     except ApiError as error:
+        log.warning("shopify request rejected", routeKey=event.get("routeKey"), code=error.code)
         response = apigw.error_response(error)
         if event.get("routeKey", "").split(" ")[-1].startswith(("/shopify/charge", "/shopify/qr")):
             response["headers"].update(CORS_HEADERS)

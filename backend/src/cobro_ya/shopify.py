@@ -133,7 +133,9 @@ def verify_session_token(token: str) -> str | None:
     if claims.get("aud") != config.shopify_api_key():
         return None
 
-    shop = urllib.parse.urlsplit(str(claims.get("dest") or "")).hostname or ""
+    # Checkout UI extensions send the bare domain ("shop.myshopify.com"); admin tokens send a URL.
+    dest = str(claims.get("dest") or "")
+    shop = (urllib.parse.urlsplit(dest).hostname or "") if "://" in dest else dest.lower()
     return shop if valid_shop(shop) else None
 
 

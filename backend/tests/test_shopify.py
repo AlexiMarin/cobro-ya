@@ -116,10 +116,11 @@ def b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
-def session_token(shop=SHOP, aud=APP_KEY, secret=APP_SECRET, expires_in=60):
+def session_token(shop=SHOP, aud=APP_KEY, secret=APP_SECRET, expires_in=60, dest=None):
+    # Checkout UI extensions send the bare shop domain in "dest".
     now = int(time.time())
     header = b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    claims = b64url(json.dumps({"iss": f"https://{shop}/checkouts", "dest": f"https://{shop}", "aud": aud,
+    claims = b64url(json.dumps({"dest": shop if dest is None else dest, "aud": aud,
                                 "exp": now + expires_in, "nbf": now - 1, "iat": now}).encode())
     signature = b64url(hmac.new(secret.encode(), f"{header}.{claims}".encode(), hashlib.sha256).digest())
     return f"{header}.{claims}.{signature}"
@@ -274,6 +275,11 @@ def test_invalid_session_tokens_are_rejected(configured_shop):
     assert request_qr(token=session_token(aud="other-app"))[0] == 401
     assert request_qr(token=session_token(expires_in=-60))[0] == 401
     assert request_qr(token="not-a-jwt")[0] == 401
+    assert request_qr(token=session_token(dest="evil.example.com"))[0] == 401
+
+
+def test_session_token_dest_may_be_a_url(configured_shop):
+    assert request_qr(token=session_token(dest=f"https://{SHOP}"))[0] == 200
 
 
 def test_order_not_created_yet_asks_to_retry(configured_shop, fake_shopify):
