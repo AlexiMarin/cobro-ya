@@ -64,12 +64,14 @@ final class Cobro_Ya_Blocks_Integration extends AbstractPaymentMethodType {
 	 */
 	public function get_payment_method_data() {
 		return array(
-			'title'       => $this->get_setting( 'title', __( 'Pay with CoDi®', 'cobro-ya' ) ),
-			'description' => $this->get_setting( 'description', '' ),
-			'method'      => $this->get_setting( 'method', 'qr' ),
-			'phoneLabel'  => __( 'Mobile number linked to your bank (10 digits)', 'cobro-ya' ),
-			'phoneError'  => __( 'Enter the 10-digit mobile number linked to your bank.', 'cobro-ya' ),
-			'supports'    => array( 'products' ),
+			'title'        => $this->get_setting( 'title', __( 'Pay with CoDi®', 'cobro-ya' ) ),
+			'description'  => $this->get_setting( 'description', '' ),
+			'methods'      => Cobro_Ya_Gateway::methods_from_settings( $this->settings ),
+			'methodLabels' => Cobro_Ya_Gateway::customer_method_labels(),
+			'methodsLabel' => __( 'How do you want to pay?', 'cobro-ya' ),
+			'phoneLabel'   => __( 'Mobile number linked to your bank (10 digits)', 'cobro-ya' ),
+			'phoneError'   => __( 'Enter the 10-digit mobile number linked to your bank.', 'cobro-ya' ),
+			'supports'     => array( 'products' ),
 		);
 	}
 }

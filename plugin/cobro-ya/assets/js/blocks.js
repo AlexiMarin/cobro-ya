@@ -1,6 +1,8 @@
 ( function ( registry, settingsApi, element, htmlEntities ) {
 	const settings = settingsApi.getSetting( 'cobro_ya_data', {} );
 	const title = htmlEntities.decodeEntities( settings.title || 'CoDi®' );
+	const methods = Array.isArray( settings.methods ) && settings.methods.length ? settings.methods : [ 'qr' ];
+	const methodLabels = settings.methodLabels || {};
 	const createElement = element.createElement;
 
 	/**
@@ -10,25 +12,66 @@
 	 * @return {string} Digits only.
 	 */
 	function normalizePhone( value ) {
-		return value.replace( /\D+/g, '' ).slice( -10 );
+		return String( value || '' ).replace( /\D+/g, '' ).slice( -10 );
 	}
 
 	/**
-	 * Payment method body: description and, for push payments, the phone field.
+	 * Radio buttons to choose how to pay, shown only when the store offers more than one method.
+	 *
+	 * @param {Object}   props          Props.
+	 * @param {string}   props.selected Selected method.
+	 * @param {Function} props.onChange Called with the new method.
+	 * @return {Object|null} React element.
+	 */
+	function MethodChoice( props ) {
+		if ( methods.length < 2 ) {
+			return null;
+		}
+
+		return createElement(
+			'fieldset',
+			{ className: 'cobro-ya-methods', style: { border: 0, padding: 0, margin: '0 0 1em' } },
+			createElement( 'legend', { className: 'screen-reader-text' }, settings.methodsLabel ),
+			methods.map( function ( method ) {
+				return createElement(
+					'label',
+					{ key: method, style: { display: 'flex', gap: '0.5em', alignItems: 'center', margin: '0.5em 0' } },
+					createElement( 'input', {
+						type: 'radio',
+						name: 'cobro-ya-method',
+						value: method,
+						checked: props.selected === method,
+						onChange: function () {
+							props.onChange( method );
+						},
+					} ),
+					htmlEntities.decodeEntities( methodLabels[ method ] || method )
+				);
+			} )
+		);
+	}
+
+	/**
+	 * Payment method body: description, choice of method and, for push payments, the phone field.
 	 *
 	 * @param {Object} props Props passed by the checkout block.
 	 * @return {Object} React element.
 	 */
 	function Content( props ) {
-		const [ phone, setPhone ] = element.useState( '' );
+		const billingPhone = props.billing && props.billing.billingAddress ? props.billing.billingAddress.phone : '';
+		const [ method, setMethod ] = element.useState( methods[ 0 ] );
+		const [ phone, setPhone ] = element.useState( normalizePhone( billingPhone ) );
 		const onPaymentSetup = props.eventRegistration.onPaymentSetup;
 		const responseTypes = props.emitResponse.responseTypes;
 
 		element.useEffect(
 			function () {
 				return onPaymentSetup( function () {
-					if ( settings.method !== 'pn' ) {
-						return { type: responseTypes.SUCCESS };
+					if ( method !== 'pn' ) {
+						return {
+							type: responseTypes.SUCCESS,
+							meta: { paymentMethodData: { cobro_ya_method: method } },
+						};
 					}
 
 					const digits = normalizePhone( phone );
@@ -39,11 +82,11 @@
 
 					return {
 						type: responseTypes.SUCCESS,
-						meta: { paymentMethodData: { cobro_ya_phone: digits } },
+						meta: { paymentMethodData: { cobro_ya_method: method, cobro_ya_phone: digits } },
 					};
 				} );
 			},
-			[ onPaymentSetup, responseTypes, phone ]
+			[ onPaymentSetup, responseTypes, method, phone ]
 		);
 
 		const children = [];
@@ -54,7 +97,9 @@
 			);
 		}
 
-		if ( settings.method === 'pn' ) {
+		children.push( createElement( MethodChoice, { key: 'methods', selected: method, onChange: setMethod } ) );
+
+		if ( method === 'pn' ) {
 			children.push(
 				createElement(
 					'div',
