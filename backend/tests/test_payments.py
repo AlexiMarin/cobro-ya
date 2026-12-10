@@ -223,10 +223,29 @@ def test_reconcile_expires_unpaid_charge_after_two_checks(shop, aws_env, fake_pe
     reconcile.handler({}, None)
     assert get_charge(shop, charge)["status"] == "pending"
 
+    assert queued_messages(aws_env["queue_url"]) == []
+
     make_due(shop, charge)
     reconcile.handler({}, None)
     assert get_charge(shop, charge)["status"] == "expired"
     assert store.due_charges(int(time.time()) + 10_000) == []
+    assert queued_messages(aws_env["queue_url"]) == [
+        {"merchantId": shop["merchantId"], "chargeId": charge["chargeId"], "transactionId": ""}]
+
+
+def test_expired_charge_is_notified_to_the_plugin(shop, aws_env, fake_pey, monkeypatch):
+    charge = create_charge(shop)
+    for _ in range(2):
+        make_due(shop, charge)
+        reconcile.handler({}, None)
+    message = queued_messages(aws_env["queue_url"])[0]
+    store_endpoint = FakeStore(200)
+    monkeypatch.setattr(notify, "_post", store_endpoint)
+
+    assert notify.handler({"Records": [sqs_record(message)]}, None) == {"batchItemFailures": []}
+    _, payload, _ = store_endpoint.requests[0]
+    assert payload["status"] == "expired" and payload["orderId"] == "77" and payload["paidAmount"] == 0
+    assert payload["eventId"] == f"{charge['chargeId']}:expired" and payload["transactionId"] is None
 
 
 def test_new_charge_is_not_due_before_it_expires(shop, aws_env, fake_pey):

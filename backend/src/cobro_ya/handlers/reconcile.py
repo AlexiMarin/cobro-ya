@@ -3,6 +3,7 @@
 Each charge is checked against pey once shortly after it expires and once more a few minutes later; after that it is
 marked as expired. Charges confirmed by a webhook leave the pending index and are never checked.
 
+When a WordPress charge expires unpaid, the store is notified (status "expired") so it can cancel the order.
 Shopify charges are closed after the first check, because their order holds stock: when pey confirms there was no
 payment, the order is cancelled and its items go back in stock.
 """
@@ -64,8 +65,12 @@ def check(merchant_id: str, charge_id: str, now: int) -> None:
         final_status = "partial" if charge["status"] == "partial" else "expired"
         store.set_charge_status(merchant_id, charge_id, final_status, keep_pending=False)
         log.info("charge closed", merchantId=merchant_id, chargeId=charge_id, status=final_status)
-        if shopify_order and final_status == "expired":
-            charges.enqueue_shopify_cancel(merchant_id, charge_id)
+        if final_status == "expired":
+            if shopify_order:
+                charges.enqueue_shopify_cancel(merchant_id, charge_id)
+            else:
+                # WordPress cancels the order (and restocks it) when its latest charge expired unpaid.
+                charges.enqueue_notification(merchant_id, charge_id, "")
         return
 
     store.schedule_check(merchant_id, charge_id, now + charges.FINAL_CHECK_DELAY)

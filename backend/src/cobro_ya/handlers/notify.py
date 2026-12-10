@@ -1,4 +1,4 @@
-"""Lambda fed by SQS: tells the store about payments, retrying with backoff.
+"""Lambda fed by SQS: tells the store about payments and expired charges, retrying with backoff.
 
 WordPress stores get a signed POST. Shopify orders are marked as paid through the Admin API, and orders whose CoDi
 payment window ended without a payment are cancelled.
@@ -118,7 +118,7 @@ def deliver_to_wordpress(message: dict, charge: dict | None) -> None:
     transaction_id = message.get("transactionId") or charge.get("lastTransactionId")
     public = charges.public(charge)
     payload = {
-        "eventId": f"{charge_id}:{transaction_id}",
+        "eventId": f"{charge_id}:{transaction_id or public['status']}",
         "chargeId": charge_id,
         "orderId": public["orderId"],
         "status": public["status"],
