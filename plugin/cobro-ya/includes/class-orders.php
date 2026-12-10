@@ -115,6 +115,8 @@ class Cobro_Ya_Orders {
 
 			if ( 'paid' === $status || 'partial' === $status ) {
 				self::record_payment( $order, $charge );
+			} elseif ( 'expired' === $status ) {
+				self::cancel_expired( $order, (string) ( $charge['chargeId'] ?? '' ) );
 			}
 
 			return self::public_status( $order );
@@ -209,6 +211,42 @@ class Cobro_Ya_Orders {
 				$transaction_id
 			)
 		);
+	}
+
+	/**
+	 * Cancels an order whose latest charge expired unpaid, so WooCommerce puts its items back in stock. An order
+	 * that is paid, on hold or has a newer charge (the customer generated a new code) is left as it is.
+	 *
+	 * @param WC_Order $order     Order.
+	 * @param string   $charge_id Charge the backend closed as expired.
+	 * @return void
+	 */
+	private static function cancel_expired( WC_Order $order, $charge_id ) {
+		$expires_at = (int) $order->get_meta( self::META_EXPIRES_AT );
+
+		if (
+			$order->is_paid()
+			|| ! $order->has_status( 'pending' )
+			|| '' === $charge_id
+			|| (string) $order->get_meta( self::META_CHARGE_ID ) !== $charge_id
+			|| $expires_at <= 0
+			|| $expires_at > time()
+		) {
+			return;
+		}
+
+		/**
+		 * Filters whether Cobro Ya cancels an order whose CoDi payment time ran out without a payment.
+		 *
+		 * @param bool     $cancel True to cancel the order.
+		 * @param WC_Order $order  Order.
+		 */
+		if ( ! apply_filters( 'cobro_ya_cancel_expired_order', true, $order ) ) {
+			return;
+		}
+
+		$order->delete_meta_data( self::META_QR_IMAGE );
+		$order->update_status( 'cancelled', __( 'Cancelled: the time to pay with CoDi ran out without a payment.', 'cobro-ya' ) );
 	}
 
 	/**
