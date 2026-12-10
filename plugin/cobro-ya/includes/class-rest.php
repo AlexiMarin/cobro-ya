@@ -68,7 +68,7 @@ class Cobro_Ya_Rest {
 	}
 
 	/**
-	 * Creates a CoDi QR code for an order whose customer did not get the phone request. The earlier request stays valid until it expires; a payment of both is recorded and noted on the order.
+	 * Creates a CoDi QR code for an order whose customer did not get the phone request, or whose time to pay ran out. An earlier request stays valid until it expires; a payment of both is recorded and noted on the order.
 	 *
 	 * @param WP_REST_Request $request Request with the order id and the order key.
 	 * @return WP_REST_Response|WP_Error
@@ -83,12 +83,23 @@ class Cobro_Ya_Rest {
 		$gateways = WC()->payment_gateways()->payment_gateways();
 		$gateway  = $gateways[ Cobro_Ya_Orders::GATEWAY_ID ] ?? null;
 
-		if (
-			! $gateway instanceof Cobro_Ya_Gateway
-			|| Cobro_Ya_Gateway::METHOD_PUSH !== (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD )
-			|| ! $gateway->can_switch_to_qr( $order )
-		) {
+		$is_push = Cobro_Ya_Gateway::METHOD_PUSH === (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD );
+		$expired = 'expired' === Cobro_Ya_Orders::public_status( $order );
+
+		if ( ! $gateway instanceof Cobro_Ya_Gateway || ! ( $is_push || $expired ) || ! $gateway->can_switch_to_qr( $order ) ) {
 			return new WP_Error( 'cobro_ya_not_allowed', 'A QR code is not available for this order.', array( 'status' => 409 ) );
+		}
+
+		if ( $expired ) {
+			// The webhook of a payment made in the last seconds may still be on its way: ask before charging again.
+			$previous = Cobro_Ya_Api_Client::from_settings()->get_charge( (string) $order->get_meta( Cobro_Ya_Orders::META_CHARGE_ID ) );
+			$status   = is_wp_error( $previous ) ? null : Cobro_Ya_Orders::apply_charge( $order->get_id(), $previous );
+
+			if ( null !== $status && 'expired' !== $status ) {
+				return self::no_store( array( 'status' => $status ) );
+			}
+
+			$order = wc_get_order( $order->get_id() );
 		}
 
 		$charge = $gateway->start_charge( $order, Cobro_Ya_Gateway::METHOD_QR );

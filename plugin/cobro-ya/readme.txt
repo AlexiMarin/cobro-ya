@@ -34,6 +34,10 @@ Cobro Ya adds CoDi (Banxico) as a payment method in WooCommerce, using the pey A
 
 No. pey does not offer a refunds API yet, so refunds are made manually from your bank or the pey portal.
 
+= What happens if the customer does not pay in time? =
+
+The payment panel offers to generate a new code for the same order. If nobody pays, Cobro Ya confirms with pey that no payment arrived and cancels the order about ten minutes after the code expired, so WooCommerce puts its items back in stock. Use the `cobro_ya_cancel_expired_order` filter to keep those orders pending instead.
+
 = What happens if a customer pays the same QR twice? =
 
 A CoDi QR can be paid more than once until it expires. Cobro Ya records every payment and adds a note to the order so you can refund the extra amount.

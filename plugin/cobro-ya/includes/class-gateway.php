@@ -21,6 +21,18 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 	const REFERENCE_DIGITS   = 7;
 
 	/**
+	 * Order confirmation blocks hidden until the order is paid: summary, items, addresses and extra fields.
+	 */
+	const DETAIL_BLOCKS = array( 'summary', 'totals-wrapper', 'billing-wrapper', 'shipping-wrapper', 'downloads-wrapper', 'additional-fields-wrapper' );
+
+	/**
+	 * Orders whose payment panel was already printed in this request.
+	 *
+	 * @var array<int, bool>
+	 */
+	private static $rendered_panels = array();
+
+	/**
 	 * Sets up the gateway.
 	 */
 	public function __construct() {
@@ -38,6 +50,17 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 
 		add_action( 'woocommerce_update_options_payment_gateways_' . $this->id, array( $this, 'process_admin_options' ) );
 		add_action( 'woocommerce_thankyou_' . $this->id, array( $this, 'render_payment_panel' ) );
+		// Block themes: the default order confirmation template has no block that fires woocommerce_thankyou_{gateway}.
+		add_filter( 'render_block_woocommerce/order-confirmation-status', array( $this, 'append_payment_panel' ) );
+
+		// Until the order is paid, the order received page asks for the payment instead of confirming the order.
+		add_filter( 'woocommerce_thankyou_order_received_title', array( $this, 'filter_received_title' ), 10, 2 );
+		add_filter( 'woocommerce_thankyou_order_received_text', array( $this, 'filter_received_text' ), 10, 2 );
+		add_filter( 'woocommerce_endpoint_order-received_title', array( $this, 'filter_received_title' ) );
+		foreach ( self::DETAIL_BLOCKS as $block ) {
+			add_filter( 'render_block_woocommerce/order-confirmation-' . $block, array( $this, 'hide_until_paid' ) );
+		}
+		add_action( 'woocommerce_thankyou', array( $this, 'hide_classic_details_until_paid' ), 1 );
 	}
 
 	/**
@@ -309,7 +332,119 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 	}
 
 	/**
+	 * Adds the payment panel below the status block of the block based order received page.
+	 *
+	 * @param string $content Rendered status block.
+	 * @return string
+	 */
+	public function append_payment_panel( $content ) {
+		$order = $this->received_page_order();
+
+		if ( ! $order ) {
+			return $content;
+		}
+
+		if ( $this->awaits_payment( $order ) ) {
+			// Guests get "Great news! Your order has been received..." with no filter to change it: not true yet.
+			$notice  = esc_html__( 'Great news! Your order has been received, and a confirmation will be sent to your email address.', 'woocommerce' ); // phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- The exact text WooCommerce prints.
+			$content = (string) preg_replace( '#<p>\s*' . preg_quote( $notice, '#' ) . '.*?</p>#s', '', $content );
+		}
+
+		ob_start();
+		$this->render_payment_panel( $order->get_id() );
+		return $content . ob_get_clean();
+	}
+
+	/**
+	 * Returns the order of the order received page when it is paid with this gateway and the URL carries its key.
+	 *
+	 * @return WC_Order|null
+	 */
+	private function received_page_order() {
+		if ( ! function_exists( 'is_order_received_page' ) || ! is_order_received_page() ) {
+			return null;
+		}
+
+		$order = wc_get_order( absint( get_query_var( 'order-received' ) ) );
+		// The order key authorizes the page, as in WooCommerce: there is no nonce.
+		$key = isset( $_GET['key'] ) ? sanitize_text_field( wp_unslash( $_GET['key'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		if ( ! $order instanceof WC_Order || $this->id !== $order->get_payment_method() || ! hash_equals( $order->get_order_key(), (string) $key ) ) {
+			return null;
+		}
+
+		return $order;
+	}
+
+	/**
+	 * Tells whether an order of this gateway still waits for its CoDi payment. Without an order (guests that cannot see
+	 * the order details), it looks at the order of the order received page.
+	 *
+	 * @param WC_Order|null $order Order, if the caller has it.
+	 * @return bool
+	 */
+	private function awaits_payment( $order = null ) {
+		if ( ! $order instanceof WC_Order ) {
+			$order = $this->received_page_order();
+		}
+
+		return $order instanceof WC_Order
+			&& $this->id === $order->get_payment_method()
+			&& ! $order->is_paid()
+			&& $order->has_status( 'pending' );
+	}
+
+	/**
+	 * Replaces "Order received" while the order waits for its payment.
+	 *
+	 * @param string             $title Title.
+	 * @param WC_Order|bool|null $order Order, when WooCommerce passes it.
+	 * @return string
+	 */
+	public function filter_received_title( $title, $order = null ) {
+		return $this->awaits_payment( $order instanceof WC_Order ? $order : null ) ? __( 'Complete your payment', 'cobro-ya' ) : $title;
+	}
+
+	/**
+	 * Replaces "Thank you. Your order has been received." while the order waits for its payment.
+	 *
+	 * @param string        $text  Text.
+	 * @param WC_Order|null $order Order, or null when the visitor cannot see the order details.
+	 * @return string
+	 */
+	public function filter_received_text( $text, $order = null ) {
+		return $this->awaits_payment( $order ) ? __( 'Your order is reserved. Pay it with CoDi® to confirm it.', 'cobro-ya' ) : $text;
+	}
+
+	/**
+	 * Hides an order details block of the order received page while the order waits for its payment.
+	 *
+	 * @param string $content Rendered block.
+	 * @return string
+	 */
+	public function hide_until_paid( $content ) {
+		return $this->awaits_payment() ? '' : $content;
+	}
+
+	/**
+	 * Classic themes: removes the order details table from the order received page while the order waits for its payment.
+	 *
+	 * @param int $order_id Order identifier.
+	 * @return void
+	 */
+	public function hide_classic_details_until_paid( $order_id ) {
+		$order = wc_get_order( $order_id );
+
+		if ( $this->awaits_payment( $order instanceof WC_Order ? $order : null ) ) {
+			remove_action( 'woocommerce_thankyou', 'woocommerce_order_details_table', 10 );
+		}
+	}
+
+	/**
 	 * Shows the QR code, or the push or link instructions, with a live status on the order received page.
+	 *
+	 * Prints once per order, whether it is called from the woocommerce_thankyou hook (classic themes, or the
+	 * Additional information block) or from the status block (block themes).
 	 *
 	 * @param int $order_id Order identifier.
 	 * @return void
@@ -321,19 +456,26 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 			return;
 		}
 
-		$status     = Cobro_Ya_Orders::public_status( $order );
-		$method     = (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD );
-		$qr_image   = (string) $order->get_meta( Cobro_Ya_Orders::META_QR_IMAGE );
-		$status_url = add_query_arg( 'key', $order->get_order_key(), rest_url( Cobro_Ya_Rest::NAMESPACE_V1 . '/orders/' . $order->get_id() . '/status' ) );
-		$offers_qr  = self::METHOD_PUSH === $method && $this->can_switch_to_qr( $order );
-		$qr_url     = $offers_qr ? add_query_arg( 'key', $order->get_order_key(), rest_url( Cobro_Ya_Rest::NAMESPACE_V1 . '/orders/' . $order->get_id() . '/qr' ) ) : '';
+		if ( isset( self::$rendered_panels[ $order->get_id() ] ) ) {
+			return;
+		}
+		self::$rendered_panels[ $order->get_id() ] = true;
+
+		$status      = Cobro_Ya_Orders::public_status( $order );
+		$method      = (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD );
+		$qr_image    = (string) $order->get_meta( Cobro_Ya_Orders::META_QR_IMAGE );
+		$status_url  = add_query_arg( 'key', $order->get_order_key(), rest_url( Cobro_Ya_Rest::NAMESPACE_V1 . '/orders/' . $order->get_id() . '/status' ) );
+		$offers_qr   = self::METHOD_PUSH === $method && $this->can_switch_to_qr( $order );
+		$qr_endpoint = add_query_arg( 'key', $order->get_order_key(), rest_url( Cobro_Ya_Rest::NAMESPACE_V1 . '/orders/' . $order->get_id() . '/qr' ) );
+		$qr_url      = $offers_qr ? $qr_endpoint : '';
+		$renew_url   = $this->can_switch_to_qr( $order ) ? $qr_endpoint : '';
 
 		$this->enqueue_payment_assets();
 
 		?>
-		<section class="cobro-ya-payment" data-status="<?php echo esc_attr( $status ); ?>" data-status-url="<?php echo esc_url( $status_url ); ?>" data-qr-url="<?php echo esc_url( $qr_url ); ?>" data-expires-at="<?php echo esc_attr( (string) (int) $order->get_meta( Cobro_Ya_Orders::META_EXPIRES_AT ) ); ?>">
+		<section class="cobro-ya-payment" data-status="<?php echo esc_attr( $status ); ?>" data-status-url="<?php echo esc_url( $status_url ); ?>" data-qr-url="<?php echo esc_url( $qr_url ); ?>" data-renew-url="<?php echo esc_url( $renew_url ); ?>" data-expires-at="<?php echo esc_attr( (string) (int) $order->get_meta( Cobro_Ya_Orders::META_EXPIRES_AT ) ); ?>">
 			<h2 class="cobro-ya-payment__title"><?php esc_html_e( 'Pay with CoDi®', 'cobro-ya' ); ?></h2>
-			<?php if ( 'paid' !== $status ) : ?>
+			<?php if ( 'pending' === $status ) : ?>
 				<div class="cobro-ya-payment__pending">
 					<?php if ( self::METHOD_QR === $method && '' !== $qr_image ) : ?>
 						<img class="cobro-ya-payment__qr" width="260" height="260" src="<?php echo esc_attr( 'data:image/png;base64,' . $qr_image ); ?>" alt="<?php esc_attr_e( 'CoDi QR code', 'cobro-ya' ); ?>">
@@ -342,7 +484,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 						<p><?php esc_html_e( 'We sent a payment request to your phone. Open your bank app and accept it.', 'cobro-ya' ); ?></p>
 						<?php if ( $offers_qr ) : ?>
 							<p>
-								<button type="button" class="button cobro-ya-payment__switch"><?php esc_html_e( 'Didn\'t get it? Show a QR code', 'cobro-ya' ); ?></button>
+								<button type="button" class="button wp-element-button cobro-ya-payment__switch"><?php esc_html_e( 'Didn\'t get it? Show a QR code', 'cobro-ya' ); ?></button>
 							</p>
 							<p class="cobro-ya-payment__error" role="alert" hidden></p>
 						<?php endif; ?>
@@ -354,6 +496,12 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 				</div>
 			<?php endif; ?>
 			<p class="cobro-ya-payment__state" role="status" aria-live="polite"><?php echo esc_html( $this->status_message( $status ) ); ?></p>
+			<?php if ( '' !== $renew_url ) : ?>
+				<div class="cobro-ya-payment__renew"<?php echo 'expired' === $status ? '' : ' hidden'; ?>>
+					<p><button type="button" class="button wp-element-button cobro-ya-payment__renew-button"><?php esc_html_e( 'Generate a new code', 'cobro-ya' ); ?></button></p>
+					<p class="cobro-ya-payment__error" role="alert" hidden></p>
+				</div>
+			<?php endif; ?>
 		</section>
 		<?php
 	}
@@ -408,7 +556,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 			case 'partial':
 				return __( 'We received a partial payment. The store will contact you.', 'cobro-ya' );
 			case 'expired':
-				return __( 'The time to pay ran out. Place the order again to get a new code.', 'cobro-ya' );
+				return __( 'The time to pay ran out.', 'cobro-ya' );
 			case 'cancelled':
 				return __( 'This order was cancelled.', 'cobro-ya' );
 			default:
