@@ -394,7 +394,10 @@ class Cobro_Ya_Settings {
 		?>
 		<div class="cobro-ya-card">
 			<h2><?php esc_html_e( 'Connect your store', 'cobro-ya' ); ?></h2>
-			<p><?php esc_html_e( 'Create a live API key in portal.pey.mx and paste it here.', 'cobro-ya' ); ?></p>
+			<p>
+				<?php esc_html_e( 'Create a live API key in portal.pey.mx and paste it here.', 'cobro-ya' ); ?>
+				<a href="<?php echo esc_url( self::pey_docs_url( '/docs/tutorials/getting-started/create-an-api-key/' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See the pey guide', 'cobro-ya' ); ?> <span aria-hidden="true">&#8599;</span><span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'cobro-ya' ); ?></span></a>
+			</p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="cobro_ya_connect">
 				<?php wp_nonce_field( 'cobro_ya_connect' ); ?>
@@ -408,7 +411,6 @@ class Cobro_Ya_Settings {
 					<label for="cobro-ya-api-key"><?php esc_html_e( 'pey API key', 'cobro-ya' ); ?></label><br>
 					<input type="password" id="cobro-ya-api-key" name="pey_api_key" class="regular-text code" required autocomplete="off">
 				</p>
-				<p class="description"><?php esc_html_e( 'It is stored encrypted in the Cobro Ya backend, not in WordPress.', 'cobro-ya' ); ?></p>
 				<?php submit_button( __( 'Connect', 'cobro-ya' ) ); ?>
 			</form>
 		</div>
@@ -457,7 +459,7 @@ class Cobro_Ya_Settings {
 					</ol>
 					<p>
 						<?php esc_html_e( 'Can\'t find it?', 'cobro-ya' ); ?>
-						<a href="<?php echo esc_url( self::pey_webhook_guide_url() ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See the pey guide', 'cobro-ya' ); ?> <span aria-hidden="true">&#8599;</span><span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'cobro-ya' ); ?></span></a>
+						<a href="<?php echo esc_url( self::pey_docs_url( '/docs/tutorials/getting-started/set-up-webhooks/' ) ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See the pey guide', 'cobro-ya' ); ?> <span aria-hidden="true">&#8599;</span><span class="screen-reader-text"><?php esc_html_e( '(opens in a new tab)', 'cobro-ya' ); ?></span></a>
 					</p>
 				<?php endif; ?>
 			</li>
@@ -569,18 +571,17 @@ class Cobro_Ya_Settings {
 			<label class="screen-reader-text" for="cobro-ya-webhook-secret-<?php echo esc_attr( $button_type ); ?>"><?php esc_html_e( 'Webhook signing secret', 'cobro-ya' ); ?></label>
 			<input type="password" id="cobro-ya-webhook-secret-<?php echo esc_attr( $button_type ); ?>" name="webhook_secret" class="regular-text code" required autocomplete="off" placeholder="whsec_...">
 			<?php submit_button( $button_label, $button_type, 'submit', false ); ?>
-			<p class="description"><?php esc_html_e( 'It is stored encrypted in the Cobro Ya backend, not in WordPress.', 'cobro-ya' ); ?></p>
 		</form>
 		<?php
 	}
 
 	/**
-	 * Returns the pey guide to set up webhooks, in Spanish for Spanish locales and in English otherwise.
+	 * Returns a page of the pey docs, in Spanish for Spanish locales and in English otherwise.
 	 *
+	 * @param string $path Path of the page, starting with /docs/.
 	 * @return string
 	 */
-	private static function pey_webhook_guide_url() {
-		$path = '/docs/tutorials/getting-started/set-up-webhooks/';
+	private static function pey_docs_url( $path ) {
 		return 0 === strpos( determine_locale(), 'es' ) ? 'https://docs.pey.mx' . $path : 'https://docs.pey.mx/en' . $path;
 	}
 
