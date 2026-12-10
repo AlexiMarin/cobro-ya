@@ -1,5 +1,6 @@
 # Checkout UI extension: shows the CoDi QR of the order on the Thank you and Order status pages.
 api_version = "2026-10"
+uid = "537f3d67-e733-c82c-4eee-234b7e0516e9fcc72c5a"
 
 [[extensions]]
 name = "Cobro Ya"
