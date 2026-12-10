@@ -33,7 +33,11 @@ cuenta en el [Dev Dashboard](https://dev.shopify.com/dashboard/) de Shopify.
 2. En `config.local.mk` pon `SHOPIFY_API_KEY` (client ID) y `API_URL` (la salida `ApiUrl` de `make deploy`).
 3. `make shopify-secret`: guarda el client secret en SSM Parameter Store (SecureString). Nunca va en el repo.
 4. `make deploy`: con `SHOPIFY_API_KEY` el stack agrega la Lambda y las rutas `/shopify/*`.
-5. En el Dev Dashboard → tu app → Settings → **Access requests** → **Network access** → Enable (se aprueba al instante).
+5. En el Dev Dashboard → tu app → Settings → **Access requests**:
+   - **Network access** → Enable (se aprueba al instante).
+   - **Protected customer data** → Manage → **Level 1: Customer data** → Select, con el motivo **App functionality**.
+     Sin esto Shopify no deja leer el pedido. No hace falta ningún campo de Level 2 (nombre, email, teléfono,
+     dirección).
 6. `make shopify-deploy`: genera `shopify/shopify.app.toml` y la configuración de la extensión, y publica la app.
 
 ## Activar en una tienda (comercio)
@@ -45,8 +49,8 @@ cuenta en el [Dev Dashboard](https://dev.shopify.com/dashboard/) de Shopify.
       secreto (`whsec_…`).
    3. Elige el **tiempo para pagar**.
 3. En Shopify → Configuración → Pagos → **Métodos de pago manuales** → crea uno llamado **Pagar con CoDi®**.
-4. En Configuración → Pagos → **Personalizar** el checkout, agrega el bloque **Cobro Ya** en la página de **Gracias** y
-   en la de **Estado del pedido**.
+4. En Configuración → **Checkout** → **Editar**: en el selector de páginas de arriba elige **Gracias** (Thank you),
+   agrega el bloque de la app **Cobro Ya** y guarda. Repite en **Estado del pedido** (Order status).
 
 ## Probar
 
