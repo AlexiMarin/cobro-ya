@@ -220,10 +220,11 @@ def _setup_page(event: dict, shop: str, notice: str = "", error: str = "", statu
     <h2>En tu panel de Shopify</h2>
     <ol>
       <li>Configuración → Pagos → <b>Métodos de pago manuales</b> → Crear método de pago personalizado.
-          Nombre: <b>Pagar con CoDi®</b>. Instrucciones: «Al confirmar tu pedido verás un código QR para pagar
-          desde la app de tu banco».</li>
-      <li>Configuración → Pagos → <b>Personalizar</b> el checkout → página de <b>Gracias</b> → Agregar bloque de
-          aplicación → <b>Cobro Ya</b>. Repite en la página de <b>Estado del pedido</b>.</li>
+          Nombre: <b>Pagar con CoDi®</b> (debe incluir «CoDi»). Instrucciones: «Al confirmar tu pedido verás un
+          código QR para pagar desde la app de tu banco».</li>
+      <li>Configuración → <b>Checkout</b> → <b>Editar</b>. En el selector de páginas de arriba elige <b>Gracias</b>
+          (Thank you), agrega el bloque de la app <b>Cobro Ya</b> y guarda. Repite en <b>Estado del pedido</b>
+          (Order status).</li>
     </ol>
     <p class="shop">Tienda: {html.escape(shop)}</p>"""
     return _page(status, "Cobro Ya: cobra con CoDi®", body)
