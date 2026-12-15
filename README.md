@@ -5,7 +5,7 @@
 Cobra con **CoDi®** en tu tienda en línea, sin comisión por transacción, usando la [API de pey](https://docs.pey.mx).
 El dinero llega directo a la **cuenta bancaria** del comercio.
 
-▶️ **[Video de 3 minutos](https://youtu.be/TU_VIDEO)** ·
+▶️ **[Video (2:20)](https://youtu.be/MfRFIAAJiyE)** ·
 🛒 **[Tienda demo WooCommerce](https://hackaton-wordpress.aleximarin.com/)** ·
 🛍️ **[Tienda demo Shopify](https://cobro-ya-demo.myshopify.com/)** (contraseña en la entrega) ·
 ⬇️ **[Descargar plugin](../../releases/latest)**
@@ -47,16 +47,21 @@ backend; los ids de transacción van recortados.
 
 | Fecha (CDMX) | Tienda | Método | Monto | Resultado | Transacción |
 |---|---|---|---:|---|---|
-| 9 dic 2026, 18:19 | WooCommerce | QR | $1.00 | Pagado; aviso firmado entregado a WordPress | `01M9EN…` |
+| 9 dic 2026, 18:19 | API directa, sin tienda | QR | $1.00 | Pagado; registrado por el webhook de pey | `01M9EN…` |
 | 9 dic 2026, 19:05 | WooCommerce | QR | $1.00 | Pagado; aviso firmado entregado a WordPress | `01M9ER…` |
 | 10 dic 2026, 14:08 | Shopify | QR | $1.00 | Pagado; pedido marcado como pagado en Shopify | `01M9GS…` |
 | 14 dic 2026, 21:38 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9VW…` |
 | 14 dic 2026, 22:58 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W1…` |
 | 15 dic 2026, 00:52 | WordPress (shortcode, sin pedido de WooCommerce) | Página de pago de pey, desde el celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W7…` |
 | 15 dic 2026, 01:02 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W8…` |
+| 15 dic 2026, 17:03 | WooCommerce | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
+| 15 dic 2026, 17:10 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
+| 15 dic 2026, 17:12 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9XZ…` |
+| 15 dic 2026, 17:14 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
+| 15 dic 2026, 17:15 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
 
-También se probaron los cobros que vencen sin pago: en WooCommerce el aviso de vencimiento llegó a la tienda, y en
-Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05).
+También se probaron los cobros que vencen sin pago: en WooCommerce el pedido se canceló solo unos 10 minutos después de
+vencer el cobro (15 dic 2026, 01:24), y en Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05).
 
 ## Cómo se ve el pago
 
@@ -69,8 +74,8 @@ Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05)
 3. El cliente paga desde la app de su banco. pey avisa al backend con un webhook, el backend avisa a WordPress con una
    notificación firmada y el pedido pasa a **Procesando**. La página se actualiza sola.
 4. Si la solicitud al celular no llega, el cliente puede cambiar a un QR para el mismo pedido.
-5. Si se acaba el tiempo, el cliente puede generar un código nuevo. Si nadie paga, el pedido se cancela y el inventario
-   regresa.
+5. Si se acaba el tiempo, el cliente puede generar un código nuevo. Si nadie paga, el pedido se cancela unos 10
+   minutos después, tras confirmar con pey que no hubo pago, y el inventario regresa.
 
 **WordPress sin WooCommerce** ([ejemplo en vivo](https://hackaton-wordpress.aleximarin.com/donacion/))
 
