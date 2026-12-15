@@ -13,6 +13,32 @@ El dinero llega directo a la **cuenta bancaria** del comercio.
 > Proyecto para el **Hackatón México 2026**. Participa en el **Bounty de WordPress** y en el **Bounty de Shopify** de pey.
 > Stack de los bounties: **AWS CDK · AWS Lambda (Python 3.12) · API Gateway · DynamoDB**.
 
+## Entregables por bounty
+
+Cada bounty tiene su propio entregable, que se instala y se usa por separado. Los dos se apoyan en el mismo backend.
+
+| | Bounty de WordPress | Bounty de Shopify |
+|---|---|---|
+| **Entregable** | Plugin de WordPress, con o sin WooCommerce | App de Shopify con extensión del checkout |
+| **Código** | [`plugin/cobro-ya`](plugin/cobro-ya) | [`shopify`](shopify) + [`shopify.py`](backend/src/cobro_ya/shopify.py) y [`handlers/shopify.py`](backend/src/cobro_ya/handlers/shopify.py) |
+| **Cobros con CoDi®** | QR, solicitud al celular y página de pago de pey | QR y página de pago de pey, en la página de Gracias |
+| **Al recibir el pago** | El pedido pasa a Procesando | La orden se marca como pagada |
+| **Si nadie paga** | El pedido se cancela solo | La orden se cancela sola y el inventario regresa |
+| **También incluye** | Shortcode `[cobro_ya]`, detalle del pago en el pedido y página de transacciones | Página de configuración del comercio y etiquetas para pagos tardíos o dobles |
+| **Demo** | [Tienda](https://hackaton-wordpress.aleximarin.com/) y [donación](https://hackaton-wordpress.aleximarin.com/donacion/) | [Tienda](https://cobro-ya-demo.myshopify.com/) (contraseña en la entrega) |
+| **Instalación** | [ZIP del plugin](../../releases/latest) · [pasos](#instalar-en-woocommerce) | [Pasos](#instalar-en-shopify) |
+
+**Compartido por los dos:** el [backend](backend) y su [infraestructura](infra), este README y la [guía de adopción](ADOPCION.md).
+
+| Tecnología que piden los bounties | Dónde está |
+|---|---|
+| AWS CDK | [`infra`](infra): toda la infraestructura de AWS se despliega con `make deploy` |
+| Lambda en Python + API Gateway | [`backend/src/cobro_ya/handlers`](backend/src/cobro_ya/handlers) |
+| DynamoDB | [`backend/src/cobro_ya/store.py`](backend/src/cobro_ya/store.py) |
+
+El plugin se instala en WordPress con un ZIP, y la extensión se publica con Shopify CLI, porque corren en esas plataformas
+y no en AWS.
+
 ## Por qué le sirve a pey
 
 - **Un solo backend para todas las tiendas.** pey lo despliega una vez; los comercios solo instalan el plugin o la app.
