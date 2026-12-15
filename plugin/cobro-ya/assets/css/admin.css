@@ -108,3 +108,50 @@
 .cobro-ya-advanced code {
 	word-break: break-all;
 }
+
+/* CoDi box on the order screen. */
+.cobro-ya-order-box {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+.cobro-ya-order-box th,
+.cobro-ya-order-box td {
+	padding: 3px 0;
+	text-align: left;
+	vertical-align: top;
+}
+
+.cobro-ya-order-box th {
+	width: 45%;
+	color: #50575e;
+	font-weight: 400;
+}
+
+.cobro-ya-order-box-list {
+	margin: 0;
+}
+
+.cobro-ya-order-box-list code,
+.cobro-ya-order-box-charge code {
+	font-size: 11px;
+	word-break: break-all;
+}
+
+.cobro-ya-order-box-charge {
+	color: #50575e;
+}
+
+/* WooCommerce > CoDi transactions. */
+.cobro-ya-transactions {
+	max-width: 1100px;
+	margin-top: 1em;
+}
+
+.cobro-ya-transactions code {
+	font-size: 11px;
+}
+
+.cobro-ya-pagination {
+	margin-top: 1em;
+}

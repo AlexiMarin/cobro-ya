@@ -62,6 +62,9 @@ final class Cobro_Ya_Plugin {
 		}
 
 		require_once COBRO_YA_DIR . 'includes/class-gateway.php';
+		require_once COBRO_YA_DIR . 'includes/class-admin.php';
+
+		Cobro_Ya_Admin::boot();
 
 		add_filter( 'woocommerce_payment_gateways', array( __CLASS__, 'register_gateway' ) );
 		add_action( 'woocommerce_blocks_payment_method_type_registration', array( __CLASS__, 'register_blocks_integration' ) );

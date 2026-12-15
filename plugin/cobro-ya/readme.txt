@@ -3,7 +3,7 @@ Tags: codi, payments, woocommerce, mexico, pey
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -47,6 +47,10 @@ A CoDi QR can be paid more than once until it expires. Cobro Ya records every pa
 This plugin sends order data (order id, amount, concept and, for phone payments, the customer's phone number) to the Cobro Ya backend, which creates the charge with pey (https://pey.mx). Your pey API key is sent once, when you connect the store.
 
 == Changelog ==
+
+= 0.3.0 =
+* "CoDi payment" box on the order screen: status, method, amount received, deadline, attempts and pey transactions.
+* WooCommerce > CoDi transactions: the pey transactions of the store, with a link to each order.
 
 = 0.2.0 =
 * The store can offer several payment methods; the customer chooses at checkout. QR code and phone request are offered by default.
