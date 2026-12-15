@@ -263,7 +263,6 @@ query CobroYaOrder($id: ID!) {
     cancelledAt
     displayFinancialStatus
     paymentGatewayNames
-    statusPageUrl
     totalOutstandingSet { shopMoney { amount currencyCode } }
   }
 }

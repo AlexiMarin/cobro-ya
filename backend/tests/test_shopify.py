@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -18,7 +19,6 @@ APP_SECRET = "test-client-secret"
 SHOP = "tienda.myshopify.com"
 ORDER_ID = "gid://shopify/Order/5001"
 CONFIRMATION = "XPAV284CT"
-STATUS_PAGE_URL = "https://tienda.myshopify.com/123/orders/abc/authenticate?key=k"
 
 
 class FakeShopify:
@@ -36,7 +36,6 @@ class FakeShopify:
         return {
             "id": ORDER_ID, "name": "#1001", "confirmationNumber": CONFIRMATION, "cancelledAt": None,
             "displayFinancialStatus": "PENDING", "paymentGatewayNames": ["Pagar con CoDi®"],
-            "statusPageUrl": STATUS_PAGE_URL,
             "totalOutstandingSet": {"shopMoney": {"amount": "349.50", "currencyCode": "MXN"}}, **overrides,
         }
 
@@ -400,7 +399,7 @@ def test_pay_page_opens_the_pey_payment_page_once(configured_shop, fake_pey):
     creates = [payload for method, path, payload in fake_pey.calls if path == "/payment-link/create"]
     assert len(creates) == 1
     assert creates[0]["amount"] == 349.5
-    assert creates[0]["successUrl"] == STATUS_PAGE_URL and creates[0]["backUrl"] == STATUS_PAGE_URL
+    assert creates[0]["successUrl"] == creates[0]["backUrl"] == qr["payUrl"] + "?done=1"
     qr_charge = store.get_charge(configured_shop["merchantId"], qr["chargeId"])
     link = link_charge(configured_shop)
     assert link["channel"] == "shopify" and link["shopifyOrderId"] == ORDER_ID
@@ -419,15 +418,23 @@ def test_paying_the_payment_page_marks_the_order_paid(configured_shop, fake_shop
     assert fake_shopify.mutations("CobroYaTag") == []
     status, body, _ = request_qr()
     assert body["status"] == "paid" and "payUrl" not in body
-    assert open_pay_page(qr)["headers"]["Location"] == STATUS_PAGE_URL
+    done = open_pay_page(qr)
+    assert done["statusCode"] == 200 and "Pago recibido" in done["body"]
 
 
 def test_paid_order_does_not_open_a_payment_page(configured_shop, fake_shopify, fake_pey):
     _, qr, _ = request_qr()
     fake_shopify.orders[ORDER_ID]["displayFinancialStatus"] = "PAID"
     response = open_pay_page(qr)
-    assert response["statusCode"] == 303 and response["headers"]["Location"] == STATUS_PAGE_URL
+    assert response["statusCode"] == 200 and "Pago recibido" in response["body"]
     assert not any(path == "/payment-link/create" for _, path, _ in fake_pey.calls)
+
+
+def test_order_query_only_asks_for_fields_the_app_can_read():
+    # Fields such as statusPageUrl need approval for protected customer data: asking for one fails the whole query.
+    fields = set(re.findall(r"\b[a-zA-Z]+\b", shopify.ORDER_QUERY.split("order(id: $id)")[1]))
+    assert fields <= {"id", "name", "confirmationNumber", "cancelledAt", "displayFinancialStatus", "paymentGatewayNames",
+                      "totalOutstandingSet", "shopMoney", "amount", "currencyCode"}
 
 
 def test_order_is_cancelled_only_when_both_charges_expired(configured_shop, fake_shopify, aws_env):

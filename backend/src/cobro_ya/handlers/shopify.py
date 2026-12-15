@@ -351,10 +351,13 @@ def qr_image(event: dict) -> dict:
 def pay_page(event: dict) -> dict:
     """GET /shopify/pay/{token}: open the pey payment page of a pending order, creating it the first time.
 
-    The Thank you page links here so a buyer on their phone can pay without scanning their own screen. The page has
-    the same amount and deadline as the QR; whichever is paid first marks the order as paid.
+    The Thank you page links here (in a new tab) so a buyer on their phone can pay without scanning their own screen.
+    The page has the same amount and deadline as the QR; whichever is paid first marks the order as paid. pey sends
+    the buyer back here with ?done=1, and this page tells them to go back to their order, which updates by itself.
+    (Shopify does not let the app read the order status page URL without access to protected customer data.)
     """
-    value = shopify.unsign(apigw.path_parameter(event, "token")) or ""
+    token = apigw.path_parameter(event, "token")
+    value = shopify.unsign(token) or ""
     merchant_id, _, order_number = value.partition("~")
     order_id = f"gid://shopify/Order/{order_number}"
     record = store.get_idempotency(merchant_id, f"shopify:{order_id}") if order_number else None
@@ -368,6 +371,9 @@ def pay_page(event: dict) -> dict:
     link_record = store.get_idempotency(merchant_id, link_key)
     link_id = (link_record or {}).get("chargeId")
     link = store.get_charge(merchant_id, link_id) if link_id else None
+    order_charges = [qr_charge, link] if link else [qr_charge]
+    if apigw.query_parameter(event, "done") or any(item.get("status") == "paid" for item in order_charges):
+        return _pay_done_page(any(item.get("status") == "paid" for item in order_charges))
     if link and link.get("status") == "pending" and link.get("paymentUrl"):
         return _redirect(link["paymentUrl"], status=303)
 
@@ -376,14 +382,13 @@ def pay_page(event: dict) -> dict:
     except shopify.ShopifyError as error:
         log.warning("could not read shopify order", shop=qr_charge["shopDomain"], orderId=order_id, error=error.message)
         return _pay_error_page(503)
-    status_page = str((order or {}).get("statusPageUrl") or f"https://{qr_charge['shopDomain']}")
-    order_charges = [qr_charge, link] if link else [qr_charge]
+    return_url = _url(event, f"/shopify/pay/{token}?done=1")
     seconds_left = int(qr_charge.get("expiresAt", 0)) - int(time.time())
     if (not order or order.get("cancelledAt") or order.get("displayFinancialStatus") == "PAID"
             or qr_charge.get("status") != "pending" or seconds_left <= 0
-            or any(item.get("shopifyCancelled") or item.get("status") == "paid" for item in order_charges)):
-        # Nothing left to pay: back to the order, which shows whether it was paid or cancelled.
-        return _redirect(status_page, status=303)
+            or any(item.get("shopifyCancelled") for item in order_charges)):
+        # Nothing left to pay: the order page shows whether it was paid or cancelled.
+        return _pay_done_page(order is not None and order.get("displayFinancialStatus") == "PAID")
 
     try:
         created = charges.create(
@@ -397,8 +402,8 @@ def pay_page(event: dict) -> dict:
                 "orderId": order_id,
                 # pey payment pages do not expire; Cobro Ya closes this one with the QR (6 minutes at least).
                 "expiration": seconds_left,
-                "successUrl": status_page,
-                "backUrl": status_page,
+                "successUrl": return_url,
+                "backUrl": return_url,
             },
             link_key,
             extra={key: qr_charge[key] for key in ("channel", "shopDomain", "shopifyOrderId", "shopifyConfirmationHash")
@@ -409,6 +414,13 @@ def pay_page(event: dict) -> dict:
         return _pay_error_page(error.status if error.status in {409, 503} else 502)
     log.info("shopify payment page ready", merchantId=merchant_id, orderId=order_id, chargeId=created["chargeId"])
     return _redirect(created["paymentUrl"], status=303)
+
+
+def _pay_done_page(paid: bool) -> dict:
+    if paid:
+        return _page(200, "Pago recibido", "<p>Gracias. Regresa a la pestaña de tu pedido: ya aparece como pagado.</p>")
+    return _page(200, "Regresa a tu pedido",
+                 "<p>Regresa a la pestaña de tu pedido. Se actualiza sola en cuanto recibimos tu pago.</p>")
 
 
 def _pay_error_page(status: int) -> dict:
