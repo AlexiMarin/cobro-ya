@@ -47,18 +47,18 @@ backend; los ids de transacción van recortados.
 
 | Fecha (CDMX) | Tienda | Método | Monto | Resultado | Transacción |
 |---|---|---|---:|---|---|
-| 9 dic 2026, 18:19 | API directa, sin tienda | QR | $1.00 | Pagado; registrado por el webhook de pey | `01M9EN…` |
-| 9 dic 2026, 19:05 | WooCommerce | QR | $1.00 | Pagado; aviso firmado entregado a WordPress | `01M9ER…` |
-| 10 dic 2026, 14:08 | Shopify | QR | $1.00 | Pagado; pedido marcado como pagado en Shopify | `01M9GS…` |
-| 14 dic 2026, 21:38 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9VW…` |
-| 14 dic 2026, 22:58 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W1…` |
-| 15 dic 2026, 00:52 | WordPress (shortcode, sin pedido de WooCommerce) | Página de pago de pey, desde el celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W7…` |
-| 15 dic 2026, 01:02 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W8…` |
-| 15 dic 2026, 17:03 | WooCommerce | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
-| 15 dic 2026, 17:10 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
-| 15 dic 2026, 17:12 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9XZ…` |
-| 15 dic 2026, 17:14 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
-| 15 dic 2026, 17:15 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…` |
+| 9 dic 2026, 18:19 | API directa, sin tienda | QR | $1.00 | Pagado; registrado por el webhook de pey | `01M9EN…XYXR` |
+| 9 dic 2026, 19:05 | WooCommerce | QR | $1.00 | Pagado; aviso firmado entregado a WordPress | `01M9ER…0X2Q` |
+| 10 dic 2026, 14:08 | Shopify | QR | $1.00 | Pagado; pedido marcado como pagado en Shopify | `01M9GS…DYMP` |
+| 14 dic 2026, 21:38 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9VW…3KFZ` |
+| 14 dic 2026, 22:58 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W1…BJ0C` |
+| 15 dic 2026, 00:52 | WordPress (shortcode, sin pedido de WooCommerce) | Página de pago de pey, desde el celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W7…DFVK` |
+| 15 dic 2026, 01:02 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W8…S4BG` |
+| 15 dic 2026, 17:03 | WooCommerce | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…BPMY` |
+| 15 dic 2026, 17:10 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…D1MJ` |
+| 15 dic 2026, 17:12 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9XZ…NVGZ` |
+| 15 dic 2026, 17:14 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…ZSNF` |
+| 15 dic 2026, 17:15 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…QZ80` |
 
 También se probaron los cobros que vencen sin pago: en WooCommerce el pedido se canceló solo unos 10 minutos después de
 vencer el cobro (15 dic 2026, 01:24), y en Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05).
