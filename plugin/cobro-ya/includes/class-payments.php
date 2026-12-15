@@ -344,6 +344,22 @@ class Cobro_Ya_Payments {
 	}
 
 	/**
+	 * Returns the payment record of a charge. The charge must match, because several sites can share a pey API key.
+	 *
+	 * @param string $order_id  The orderId of the charge.
+	 * @param string $charge_id Charge identifier.
+	 * @return WP_Post|null
+	 */
+	public static function find_by_charge( $order_id, $charge_id ) {
+		$payment_id = absint( substr( $order_id, strlen( self::ORDER_PREFIX ) ) );
+		$post       = $payment_id ? get_post( $payment_id ) : null;
+		if ( ! $post || self::POST_TYPE !== $post->post_type || '' === $charge_id ) {
+			return null;
+		}
+		return (string) get_post_meta( $post->ID, self::META_CHARGE_ID, true ) === $charge_id ? $post : null;
+	}
+
+	/**
 	 * Applies a signed notification from the backend to its payment.
 	 *
 	 * @param array $payload Notification with orderId, chargeId, status, paidAmount and transactionId.

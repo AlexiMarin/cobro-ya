@@ -28,6 +28,7 @@ require_once COBRO_YA_DIR . 'includes/class-api-client.php';
 require_once COBRO_YA_DIR . 'includes/class-orders.php';
 require_once COBRO_YA_DIR . 'includes/class-rest.php';
 require_once COBRO_YA_DIR . 'includes/class-payments.php';
+require_once COBRO_YA_DIR . 'includes/class-admin.php';
 require_once COBRO_YA_DIR . 'includes/class-plugin.php';
 
 Cobro_Ya_Plugin::boot();

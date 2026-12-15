@@ -153,5 +153,6 @@ return array(
 		'The time to pay ran out and nothing was charged. You can try again.' => 'Se acabó el tiempo para pagar y no se te cobró nada. Puedes intentarlo de nuevo.',
 		'Concept'                                        => 'Concepto',
 		'Not started'                                    => 'No iniciado',
+		'Order or payment'                               => 'Pedido o pago',
 	),
 );

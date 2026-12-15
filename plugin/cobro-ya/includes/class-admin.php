@@ -8,23 +8,51 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Shows merchants what happened with their CoDi payments without leaving WooCommerce. Nothing here changes an order
- * or a charge.
+ * Shows merchants what happened with their CoDi payments without leaving WordPress. Nothing here changes an order or
+ * a charge. The transactions page also works on sites without WooCommerce, which only use the shortcode.
  */
 class Cobro_Ya_Admin {
 
 	const TRANSACTIONS_PAGE = 'cobro-ya-transactions';
-	const CAPABILITY        = 'manage_woocommerce';
 
 	/**
-	 * Hooks the order box and the transactions page.
+	 * Hooks the transactions page and, with WooCommerce, the order box.
 	 *
 	 * @return void
 	 */
 	public static function boot() {
-		add_action( 'add_meta_boxes', array( __CLASS__, 'add_order_box' ), 10, 2 );
+		if ( self::has_woocommerce() ) {
+			add_action( 'add_meta_boxes', array( __CLASS__, 'add_order_box' ), 10, 2 );
+		}
 		add_action( 'admin_menu', array( __CLASS__, 'add_transactions_page' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'enqueue_assets' ) );
+	}
+
+	/**
+	 * Tells whether WooCommerce is active.
+	 *
+	 * @return bool
+	 */
+	private static function has_woocommerce() {
+		return class_exists( 'WooCommerce' );
+	}
+
+	/**
+	 * Returns who can see the transactions: shop managers with WooCommerce, administrators without it.
+	 *
+	 * @return string
+	 */
+	private static function capability() {
+		return self::has_woocommerce() ? 'manage_woocommerce' : 'manage_options';
+	}
+
+	/**
+	 * Returns the menu that holds the transactions page: WooCommerce or, without it, CoDi payments.
+	 *
+	 * @return string
+	 */
+	private static function parent_menu() {
+		return self::has_woocommerce() ? 'woocommerce' : 'edit.php?post_type=' . Cobro_Ya_Payments::POST_TYPE;
 	}
 
 	/**
@@ -117,12 +145,12 @@ class Cobro_Ya_Admin {
 	}
 
 	/**
-	 * Adds WooCommerce > CoDi transactions.
+	 * Adds CoDi transactions to the WooCommerce menu or, without WooCommerce, to the CoDi payments menu.
 	 *
 	 * @return void
 	 */
 	public static function add_transactions_page() {
-		add_submenu_page( 'woocommerce', __( 'CoDi transactions', 'cobro-ya' ), __( 'CoDi transactions', 'cobro-ya' ), self::CAPABILITY, self::TRANSACTIONS_PAGE, array( __CLASS__, 'render_transactions_page' ) );
+		add_submenu_page( self::parent_menu(), __( 'CoDi transactions', 'cobro-ya' ), __( 'CoDi transactions', 'cobro-ya' ), self::capability(), self::TRANSACTIONS_PAGE, array( __CLASS__, 'render_transactions_page' ) );
 	}
 
 	/**
@@ -132,7 +160,8 @@ class Cobro_Ya_Admin {
 	 * @return string
 	 */
 	public static function transactions_url( $next_token = '' ) {
-		$url = admin_url( 'admin.php?page=' . self::TRANSACTIONS_PAGE );
+		$base = self::has_woocommerce() ? 'admin.php' : self::parent_menu();
+		$url  = add_query_arg( 'page', self::TRANSACTIONS_PAGE, admin_url( $base ) );
 		return '' === $next_token ? $url : add_query_arg( 'next', rawurlencode( $next_token ), $url );
 	}
 
@@ -142,7 +171,7 @@ class Cobro_Ya_Admin {
 	 * @return void
 	 */
 	public static function render_transactions_page() {
-		if ( ! current_user_can( self::CAPABILITY ) ) {
+		if ( ! current_user_can( self::capability() ) ) {
 			return;
 		}
 
@@ -207,7 +236,7 @@ class Cobro_Ya_Admin {
 					<th scope="col"><?php esc_html_e( 'Amount', 'cobro-ya' ); ?></th>
 					<th scope="col"><?php esc_html_e( 'Status', 'cobro-ya' ); ?></th>
 					<th scope="col"><?php esc_html_e( 'Method', 'cobro-ya' ); ?></th>
-					<th scope="col"><?php esc_html_e( 'Order', 'cobro-ya' ); ?></th>
+					<th scope="col"><?php esc_html_e( 'Order or payment', 'cobro-ya' ); ?></th>
 					<th scope="col"><?php esc_html_e( 'pey transaction', 'cobro-ya' ); ?></th>
 				</tr>
 			</thead>
@@ -222,18 +251,18 @@ class Cobro_Ya_Admin {
 					}
 					$paid      = 'PAID' === strtoupper( (string) ( $item['status'] ?? '' ) );
 					$timestamp = (int) ( $paid && ! empty( $item['datePaid'] ) ? $item['datePaid'] : ( $item['dateCreated'] ?? 0 ) );
-					$order     = self::order_of( $item );
+					$source    = self::source_of( $item );
 					?>
 					<tr>
 						<td><?php echo esc_html( $timestamp > 0 ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $timestamp ) : '—' ); ?></td>
-						<td><?php echo wp_kses_post( wc_price( (float) ( $item['amount'] ?? 0 ), array( 'currency' => (string) ( $item['currency'] ?? 'MXN' ) ) ) ); ?></td>
+						<td><?php echo esc_html( '$' . number_format_i18n( (float) ( $item['amount'] ?? 0 ), 2 ) . ' ' . (string) ( $item['currency'] ?? 'MXN' ) ); ?></td>
 						<td>
 							<mark class="order-status <?php echo esc_attr( $paid ? 'status-completed' : 'status-on-hold' ); ?>"><span><?php echo esc_html( $paid ? __( 'Paid', 'cobro-ya' ) : __( 'Pending', 'cobro-ya' ) ); ?></span></mark>
 						</td>
 						<td><?php echo esc_html( self::payable_label( $item ) ); ?></td>
 						<td>
-							<?php if ( $order ) : ?>
-								<a href="<?php echo esc_url( $order->get_edit_order_url() ); ?>">#<?php echo esc_html( $order->get_order_number() ); ?></a>
+							<?php if ( $source ) : ?>
+								<a href="<?php echo esc_url( $source['url'] ); ?>"><?php echo esc_html( $source['label'] ); ?></a>
 							<?php else : ?>
 								—
 							<?php endif; ?>
@@ -247,17 +276,29 @@ class Cobro_Ya_Admin {
 	}
 
 	/**
-	 * Returns the order of this store that a transaction paid, using the order id Cobro Ya sends to pey as metadata.
+	 * Returns the order or shortcode payment of this site that a transaction paid, using the ids Cobro Ya sends to pey as metadata.
 	 *
 	 * @param array $item pey transaction.
-	 * @return WC_Order|null
+	 * @return array|null Array with label and url.
 	 */
-	private static function order_of( array $item ) {
+	private static function source_of( array $item ) {
 		$metadata = isset( $item['metadata'] ) && is_array( $item['metadata'] ) ? $item['metadata'] : array();
 		$external = isset( $metadata['externalMetadata'] ) && is_array( $metadata['externalMetadata'] ) ? $metadata['externalMetadata'] : $metadata;
-		$order_id = absint( $external['orderId'] ?? 0 );
-		$order    = $order_id ? wc_get_order( $order_id ) : null;
-		return $order instanceof WC_Order && Cobro_Ya_Orders::GATEWAY_ID === $order->get_payment_method() ? $order : null;
+		$order_id = (string) ( $external['orderId'] ?? '' );
+
+		if ( Cobro_Ya_Payments::handles( $order_id ) ) {
+			$payment = Cobro_Ya_Payments::find_by_charge( $order_id, (string) ( $external['chargeId'] ?? '' ) );
+			return $payment ? array(
+				'label' => get_the_title( $payment ),
+				'url'   => (string) get_edit_post_link( $payment, 'raw' ),
+			) : null;
+		}
+
+		$order = self::has_woocommerce() && absint( $order_id ) ? wc_get_order( absint( $order_id ) ) : null;
+		return $order instanceof WC_Order && Cobro_Ya_Orders::GATEWAY_ID === $order->get_payment_method() ? array(
+			'label' => '#' . $order->get_order_number(),
+			'url'   => $order->get_edit_order_url(),
+		) : null;
 	}
 
 	/**

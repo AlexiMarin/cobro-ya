@@ -21,6 +21,7 @@ final class Cobro_Ya_Plugin {
 		add_action( 'init', array( __CLASS__, 'load_textdomain' ) );
 		add_action( 'before_woocommerce_init', array( __CLASS__, 'declare_woocommerce_compatibility' ) );
 		add_action( 'plugins_loaded', array( __CLASS__, 'load_woocommerce_integration' ) );
+		add_action( 'plugins_loaded', array( 'Cobro_Ya_Admin', 'boot' ) );
 		add_action( 'rest_api_init', array( 'Cobro_Ya_Rest', 'register_routes' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( COBRO_YA_FILE ), array( __CLASS__, 'add_action_links' ) );
 
@@ -63,9 +64,6 @@ final class Cobro_Ya_Plugin {
 		}
 
 		require_once COBRO_YA_DIR . 'includes/class-gateway.php';
-		require_once COBRO_YA_DIR . 'includes/class-admin.php';
-
-		Cobro_Ya_Admin::boot();
 
 		add_filter( 'woocommerce_payment_gateways', array( __CLASS__, 'register_gateway' ) );
 		add_action( 'woocommerce_blocks_payment_method_type_registration', array( __CLASS__, 'register_blocks_integration' ) );

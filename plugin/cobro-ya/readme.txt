@@ -51,7 +51,7 @@ This plugin sends order data (order id, amount, concept and, for phone payments,
 = 0.3.0 =
 * [cobro_ya monto="150" concepto="Donation"] shortcode: a "Pay with CoDi" button (QR code or pey payment page) on any page, without WooCommerce. Payments are listed in CoDi payments.
 * "CoDi payment" box on the order screen: status, method, amount received, deadline, attempts and pey transactions.
-* WooCommerce > CoDi transactions: the pey transactions of the store, with a link to each order.
+* CoDi transactions page: the pey transactions of the site, with a link to each order or payment. It is in the WooCommerce menu or, without WooCommerce, in CoDi payments.
 
 = 0.2.0 =
 * The store can offer several payment methods; the customer chooses at checkout. QR code and phone request are offered by default.
