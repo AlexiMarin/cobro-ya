@@ -40,6 +40,7 @@ SHOPIFY_ROUTES = (
     (apigw.HttpMethod.OPTIONS, "/shopify/charge"),
     (apigw.HttpMethod.GET, "/shopify/charge"),
     (apigw.HttpMethod.GET, "/shopify/qr/{token}"),
+    (apigw.HttpMethod.GET, "/shopify/pay/{token}"),
     (apigw.HttpMethod.POST, "/shopify/webhooks"),
 )
 SHOPIFY_API_VERSION = "2026-10"

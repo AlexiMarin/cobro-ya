@@ -15,7 +15,7 @@ TIMEOUT_SECONDS = 8
 MAX_BACKOFF_SECONDS = 900
 PERMANENT_STATUSES = {400, 401, 403, 404, 405, 410, 422}
 SHOPIFY_CANCEL = "shopify_cancel"
-CANCEL_NOTE = "Cobro Ya: cancelado porque el QR CoDi expiró sin pago."
+CANCEL_NOTE = "Cobro Ya: cancelado porque el tiempo para pagar con CoDi terminó sin pago."
 
 
 class RetryLater(Exception):
@@ -74,7 +74,9 @@ def mark_shopify_order_paid(charge: dict) -> None:
         return
 
     order_id = charge["shopifyOrderId"]
-    if charge.get("shopifyCancelled"):
+    # An order can have two charges (its QR and its pey payment page): look at both.
+    order_charges = charges.shopify_order_charges(merchant_id, order_id)
+    if charge.get("shopifyCancelled") or any(item.get("shopifyCancelled") for item in order_charges):
         shopify.tag_late_payment(shop_record, order_id)
         store.set_notify_status(merchant_id, charge_id, "late_payment")
         log.error("payment received after the order was cancelled: refund it or reopen the order",
@@ -82,6 +84,12 @@ def mark_shopify_order_paid(charge: dict) -> None:
         return
 
     shopify.mark_paid(shop_record, order_id)
+    if any(item["chargeId"] != charge_id and item.get("status") == "paid" for item in order_charges):
+        shopify.tag_order(shop_record, order_id, shopify.DOUBLE_PAYMENT_TAG)
+        store.set_notify_status(merchant_id, charge_id, "double_payment")
+        log.error("order paid twice (QR and payment page): refund one of the payments",
+                  merchantId=merchant_id, chargeId=charge_id, shop=charge["shopDomain"], orderId=order_id)
+        return
     store.set_notify_status(merchant_id, charge_id, "delivered")
     log.info("shopify order marked as paid", merchantId=merchant_id, chargeId=charge_id, orderId=order_id)
 
@@ -90,6 +98,13 @@ def cancel_shopify_order(charge: dict) -> None:
     """Cancel the Shopify order of a charge that expired unpaid, unless it was paid in the meantime."""
     merchant_id, charge_id = charge["merchantId"], charge["chargeId"]
     if charge.get("status") != "expired" or charge.get("shopifyCancelled"):
+        return
+    others = [item for item in charges.shopify_order_charges(merchant_id, charge["shopifyOrderId"])
+              if item["chargeId"] != charge_id]
+    if any(item.get("status") != "expired" or item.get("shopifyCancelled") for item in others):
+        # The other charge of the order is still open, was paid or already cancelled the order. When it expires,
+        # its own message cancels the order.
+        log.info("shopify order has another open charge", merchantId=merchant_id, chargeId=charge_id)
         return
     shop_record = store.get_shop(charge["shopDomain"])
     if not shop_record:

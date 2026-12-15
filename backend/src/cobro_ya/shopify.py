@@ -17,6 +17,7 @@ SESSION_TOKEN_LEEWAY_SECONDS = 10
 SHOP_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*\.myshopify\.com$")
 CODI_GATEWAY_HINT = "codi"
 LATE_PAYMENT_TAG = "cobro-ya-pago-tardio"
+DOUBLE_PAYMENT_TAG = "cobro-ya-pago-doble"
 
 Sender = Callable[[str, str, dict, bytes | None, float], tuple[int, bytes]]
 sender: Sender = pey.send_http
@@ -262,6 +263,7 @@ query CobroYaOrder($id: ID!) {
     cancelledAt
     displayFinancialStatus
     paymentGatewayNames
+    statusPageUrl
     totalOutstandingSet { shopMoney { amount currencyCode } }
   }
 }
@@ -329,6 +331,11 @@ def cancel_unpaid(shop_record: dict, order_id: str, staff_note: str) -> None:
 
 def tag_late_payment(shop_record: dict, order_id: str) -> None:
     """Tag an order that was paid after it had been cancelled, so the merchant can find it."""
-    data = graphql(shop_record, TAGS_ADD_MUTATION, {"id": order_id, "tags": [LATE_PAYMENT_TAG]})["tagsAdd"]
+    tag_order(shop_record, order_id, LATE_PAYMENT_TAG)
+
+
+def tag_order(shop_record: dict, order_id: str, tag: str) -> None:
+    """Add a tag to an order, such as the ones that flag a payment the merchant has to refund."""
+    data = graphql(shop_record, TAGS_ADD_MUTATION, {"id": order_id, "tags": [tag]})["tagsAdd"]
     if data.get("userErrors"):
         raise ShopifyError(200, f"tagsAdd failed: {data['userErrors']}")

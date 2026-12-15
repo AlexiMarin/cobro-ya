@@ -1,4 +1,4 @@
-"""Lambda behind the /shopify routes: app install (OAuth), merchant setup page, CoDi QR for orders and webhooks."""
+"""Lambda behind the /shopify routes: app install, setup page, order QR and pey payment page, and webhooks."""
 
 import hashlib
 import html
@@ -315,15 +315,21 @@ def order_charge(event: dict) -> dict:
 
 def _charge_response(event: dict, charge: dict) -> dict:
     public = charges.public(charge)
-    if charge.get("shopifyCancelled"):
+    order_charges = charges.shopify_order_charges(charge["merchantId"], charge["shopifyOrderId"])
+    if any(item.get("shopifyCancelled") for item in order_charges):
         public["status"] = "cancelled"
+    elif any(item.get("status") == "paid" for item in order_charges):
+        # Paid through the pey payment page: the QR itself stays unpaid.
+        public["status"] = "paid"
     public.pop("orderId", None)
     if public["status"] == "pending":
         # Checkout UI extensions only load images from URLs (no data URIs), so the PNG is served by /shopify/qr.
+        # The same signed token opens the pey payment page, for buyers who cannot scan their own screen.
         order_number = charge["shopifyOrderId"].rsplit("/", 1)[1]
         ttl = max(60, int(charge.get("expiresAt", 0)) - int(time.time()) + QR_URL_GRACE_SECONDS)
         token = shopify.sign(f"{charge['merchantId']}~{order_number}", ttl)
         public["qrImageUrl"] = _url(event, f"/shopify/qr/{token}")
+        public["payUrl"] = _url(event, f"/shopify/pay/{token}")
     return _cors(apigw.response(200, public))
 
 
@@ -340,6 +346,74 @@ def qr_image(event: dict) -> dict:
         "body": record["qrImage"],
         "isBase64Encoded": True,
     }
+
+
+def pay_page(event: dict) -> dict:
+    """GET /shopify/pay/{token}: open the pey payment page of a pending order, creating it the first time.
+
+    The Thank you page links here so a buyer on their phone can pay without scanning their own screen. The page has
+    the same amount and deadline as the QR; whichever is paid first marks the order as paid.
+    """
+    value = shopify.unsign(apigw.path_parameter(event, "token")) or ""
+    merchant_id, _, order_number = value.partition("~")
+    order_id = f"gid://shopify/Order/{order_number}"
+    record = store.get_idempotency(merchant_id, f"shopify:{order_id}") if order_number else None
+    qr_charge = store.get_charge(merchant_id, record["chargeId"]) if record and record.get("chargeId") else None
+    merchant = store.get_merchant(merchant_id) if qr_charge else None
+    shop_record = store.get_shop(qr_charge["shopDomain"]) if qr_charge else None
+    if not merchant or not shop_record:
+        return _page(404, "Pedido no encontrado", "<p>Este enlace de pago no es válido.</p>")
+
+    link_key = f"shopify:{order_id}{charges.SHOPIFY_LINK_KEY_SUFFIX}"
+    link_record = store.get_idempotency(merchant_id, link_key)
+    link_id = (link_record or {}).get("chargeId")
+    link = store.get_charge(merchant_id, link_id) if link_id else None
+    if link and link.get("status") == "pending" and link.get("paymentUrl"):
+        return _redirect(link["paymentUrl"], status=303)
+
+    try:
+        order = shopify.get_order(shop_record, order_id)
+    except shopify.ShopifyError as error:
+        log.warning("could not read shopify order", shop=qr_charge["shopDomain"], orderId=order_id, error=error.message)
+        return _pay_error_page(503)
+    status_page = str((order or {}).get("statusPageUrl") or f"https://{qr_charge['shopDomain']}")
+    order_charges = [qr_charge, link] if link else [qr_charge]
+    seconds_left = int(qr_charge.get("expiresAt", 0)) - int(time.time())
+    if (not order or order.get("cancelledAt") or order.get("displayFinancialStatus") == "PAID"
+            or qr_charge.get("status") != "pending" or seconds_left <= 0
+            or any(item.get("shopifyCancelled") or item.get("status") == "paid" for item in order_charges)):
+        # Nothing left to pay: back to the order, which shows whether it was paid or cancelled.
+        return _redirect(status_page, status=303)
+
+    try:
+        created = charges.create(
+            merchant,
+            {
+                "method": charges.METHOD_LINK,
+                "amount": qr_charge["amountCents"] / 100,
+                "currency": "MXN",
+                "concept": qr_charge.get("concept", ""),
+                "numRef": qr_charge.get("numRef", "0"),
+                "orderId": order_id,
+                # pey payment pages do not expire; Cobro Ya closes this one with the QR (6 minutes at least).
+                "expiration": seconds_left,
+                "successUrl": status_page,
+                "backUrl": status_page,
+            },
+            link_key,
+            extra={key: qr_charge[key] for key in ("channel", "shopDomain", "shopifyOrderId", "shopifyConfirmationHash")
+                   if key in qr_charge},
+        )
+    except ApiError as error:
+        log.warning("could not open the pey payment page", merchantId=merchant_id, orderId=order_id, code=error.code)
+        return _pay_error_page(error.status if error.status in {409, 503} else 502)
+    log.info("shopify payment page ready", merchantId=merchant_id, orderId=order_id, chargeId=created["chargeId"])
+    return _redirect(created["paymentUrl"], status=303)
+
+
+def _pay_error_page(status: int) -> dict:
+    return _page(status, "No pudimos abrir la página de pago",
+                 "<p>Intenta de nuevo en unos segundos, o regresa a tu pedido y paga con el código QR.</p>")
 
 
 def _cors(response: dict) -> dict:
@@ -455,5 +529,6 @@ ROUTES = {
     "OPTIONS /shopify/charge": charge_preflight,
     "GET /shopify/charge": order_charge,
     "GET /shopify/qr/{token}": qr_image,
+    "GET /shopify/pay/{token}": pay_page,
     "POST /shopify/webhooks": webhooks,
 }

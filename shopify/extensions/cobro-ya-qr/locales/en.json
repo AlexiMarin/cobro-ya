@@ -4,6 +4,8 @@
   "payText": "Open your banking app, choose to pay with CoDi® and scan this code.",
   "qrAlt": "CoDi QR code to pay for your order",
   "timeLeft": "Time left to pay: {{time}}",
+  "onPhone": "Shopping on your phone?",
+  "payOnPhone": "Pay from this phone",
   "waiting": "This page updates by itself when your payment arrives.",
   "paidHeading": "Payment received",
   "paidText": "Thank you. Your CoDi® payment is confirmed.",

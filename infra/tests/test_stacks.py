@@ -181,6 +181,7 @@ def test_shopify_adds_function_routes_and_secret_access():
     routes = {resource["Properties"]["RouteKey"] for resource in api.find_resources("AWS::ApiGatewayV2::Route").values()}
     assert {"GET /shopify/install", "GET /shopify/callback", "GET /shopify/setup", "POST /shopify/setup",
             "OPTIONS /shopify/charge", "GET /shopify/charge", "GET /shopify/qr/{token}",
+            "GET /shopify/pay/{token}",
             "POST /shopify/webhooks"} <= routes
 
     api.has_resource_properties("AWS::Lambda::Function", {

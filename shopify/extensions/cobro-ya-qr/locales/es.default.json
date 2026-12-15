@@ -4,6 +4,8 @@
   "payText": "Abre la app de tu banco, elige pagar con CoDi® y escanea este código.",
   "qrAlt": "Código QR CoDi para pagar tu pedido",
   "timeLeft": "Tiempo para pagar: {{time}}",
+  "onPhone": "¿Estás comprando desde tu celular?",
+  "payOnPhone": "Pagar desde este celular",
   "waiting": "Esta página se actualiza sola cuando recibimos tu pago.",
   "paidHeading": "Pago recibido",
   "paidText": "Gracias. Tu pago con CoDi® quedó confirmado.",

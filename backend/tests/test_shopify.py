@@ -18,6 +18,7 @@ APP_SECRET = "test-client-secret"
 SHOP = "tienda.myshopify.com"
 ORDER_ID = "gid://shopify/Order/5001"
 CONFIRMATION = "XPAV284CT"
+STATUS_PAGE_URL = "https://tienda.myshopify.com/123/orders/abc/authenticate?key=k"
 
 
 class FakeShopify:
@@ -35,6 +36,7 @@ class FakeShopify:
         return {
             "id": ORDER_ID, "name": "#1001", "confirmationNumber": CONFIRMATION, "cancelledAt": None,
             "displayFinancialStatus": "PENDING", "paymentGatewayNames": ["Pagar con CoDi®"],
+            "statusPageUrl": STATUS_PAGE_URL,
             "totalOutstandingSet": {"shopMoney": {"amount": "349.50", "currencyCode": "MXN"}}, **overrides,
         }
 
@@ -365,6 +367,103 @@ def test_payment_after_cancellation_tags_the_order(configured_shop, fake_shopify
     deliver_queue(aws_env)
     assert fake_shopify.mutations("CobroYaMarkPaid") == []
     assert fake_shopify.mutations("CobroYaTag")[0][3]["tags"] == [shopify.LATE_PAYMENT_TAG]
+
+
+# --- pey payment page for buyers on their phone ---
+
+
+def open_pay_page(qr):
+    token = qr["payUrl"].removeprefix("https://api.example.com/shopify/pay/")
+    return shopify_handler.handler({**event("GET /shopify/pay/{token}"), "pathParameters": {"token": token}}, None)
+
+
+def link_charge(configured_shop):
+    record = store.get_idempotency(configured_shop["merchantId"], f"shopify:{ORDER_ID}:link")
+    return store.get_charge(configured_shop["merchantId"], record["chargeId"])
+
+
+def pay_link(configured_shop, transaction_id="01LINKTX", amount=349.5):
+    charge = link_charge(configured_shop)
+    payload = {"type": "payment_link.status_updated", "paymentLinkId": charge["peyRef"], "status": "PAID",
+               "clientReferenceId": charge["chargeId"],
+               "transactions": [{"transactionId": transaction_id, "amount": amount, "datePaid": int(time.time())}]}
+    merchant = {"merchantId": configured_shop["merchantId"]}
+    status = webhook.handler(webhook_event(merchant, payload, message_id=transaction_id), None)["statusCode"]
+    assert status == 200
+
+
+def test_pay_page_opens_the_pey_payment_page_once(configured_shop, fake_pey):
+    _, qr, _ = request_qr()
+    first = open_pay_page(qr)
+    assert first["statusCode"] == 303 and first["headers"]["Location"].startswith("https://app.pey.mx/payment-link/")
+    assert open_pay_page(qr)["headers"]["Location"] == first["headers"]["Location"]
+    creates = [payload for method, path, payload in fake_pey.calls if path == "/payment-link/create"]
+    assert len(creates) == 1
+    assert creates[0]["amount"] == 349.5
+    assert creates[0]["successUrl"] == STATUS_PAGE_URL and creates[0]["backUrl"] == STATUS_PAGE_URL
+    qr_charge = store.get_charge(configured_shop["merchantId"], qr["chargeId"])
+    link = link_charge(configured_shop)
+    assert link["channel"] == "shopify" and link["shopifyOrderId"] == ORDER_ID
+    assert link["expiresAt"] >= qr_charge["expiresAt"]
+
+    forged = qr["payUrl"][:-1] + ("1" if qr["payUrl"][-1] == "0" else "0")
+    assert open_pay_page({"payUrl": forged})["statusCode"] == 404
+
+
+def test_paying_the_payment_page_marks_the_order_paid(configured_shop, fake_shopify, aws_env):
+    _, qr, _ = request_qr()
+    open_pay_page(qr)
+    pay_link(configured_shop)
+    deliver_queue(aws_env)
+    assert len(fake_shopify.mutations("CobroYaMarkPaid")) == 1
+    assert fake_shopify.mutations("CobroYaTag") == []
+    status, body, _ = request_qr()
+    assert body["status"] == "paid" and "payUrl" not in body
+    assert open_pay_page(qr)["headers"]["Location"] == STATUS_PAGE_URL
+
+
+def test_paid_order_does_not_open_a_payment_page(configured_shop, fake_shopify, fake_pey):
+    _, qr, _ = request_qr()
+    fake_shopify.orders[ORDER_ID]["displayFinancialStatus"] = "PAID"
+    response = open_pay_page(qr)
+    assert response["statusCode"] == 303 and response["headers"]["Location"] == STATUS_PAGE_URL
+    assert not any(path == "/payment-link/create" for _, path, _ in fake_pey.calls)
+
+
+def test_order_is_cancelled_only_when_both_charges_expired(configured_shop, fake_shopify, aws_env):
+    _, qr, _ = request_qr()
+    open_pay_page(qr)
+    link = link_charge(configured_shop)
+    store.update_charge(configured_shop["merchantId"], link["chargeId"], {"expiresAt": link["expiresAt"] + 300})
+    expire_and_reconcile(configured_shop, qr["chargeId"], aws_env)
+    assert fake_shopify.mutations("CobroYaCancel") == []
+    assert request_qr()[1]["status"] == "expired"
+    expire_and_reconcile(configured_shop, link["chargeId"], aws_env)
+    assert len(fake_shopify.mutations("CobroYaCancel")) == 1
+
+
+def test_late_payment_on_the_payment_page_tags_the_order(configured_shop, fake_shopify, aws_env):
+    _, qr, _ = request_qr()
+    open_pay_page(qr)
+    expire_and_reconcile(configured_shop, qr["chargeId"], aws_env)
+    expire_and_reconcile(configured_shop, link_charge(configured_shop)["chargeId"], aws_env)
+    assert len(fake_shopify.mutations("CobroYaCancel")) == 1
+    pay_link(configured_shop, transaction_id="01LATELINK")
+    deliver_queue(aws_env)
+    assert fake_shopify.mutations("CobroYaMarkPaid") == []
+    assert fake_shopify.mutations("CobroYaTag")[0][3]["tags"] == [shopify.LATE_PAYMENT_TAG]
+
+
+def test_order_paid_twice_is_tagged_for_a_refund(configured_shop, fake_shopify, aws_env):
+    _, qr, _ = request_qr()
+    open_pay_page(qr)
+    pay(configured_shop, qr["chargeId"])
+    deliver_queue(aws_env)
+    assert fake_shopify.mutations("CobroYaTag") == []
+    pay_link(configured_shop)
+    deliver_queue(aws_env)
+    assert fake_shopify.orders[ORDER_ID]["displayFinancialStatus"] == "PAID"
+    assert [call[3]["tags"] for call in fake_shopify.mutations("CobroYaTag")] == [[shopify.DOUBLE_PAYMENT_TAG]]
 
 
 # --- Tokens and webhooks ---

@@ -131,6 +131,14 @@ export function CodiQr({ orderId, confirmation }) {
           <s-image src={charge.qrImageUrl} alt={t("qrAlt")} aspectRatio="1" />
         </s-box>
         <s-text type="strong">{t("timeLeft", { time: formatCountdown(secondsLeft) })}</s-text>
+        {charge.payUrl && (
+          <s-stack gap="small-200" alignItems="center">
+            <s-text>{t("onPhone")}</s-text>
+            <s-button href={charge.payUrl} target="_blank" variant="secondary">
+              {t("payOnPhone")}
+            </s-button>
+          </s-stack>
+        )}
         <s-text color="subdued">{t("waiting")}</s-text>
       </s-stack>
     </s-box>

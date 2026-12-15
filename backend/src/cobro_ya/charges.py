@@ -12,6 +12,8 @@ METHOD_QR = "qr"
 METHOD_PUSH = "pn"
 METHOD_LINK = "link"
 METHODS = {METHOD_QR, METHOD_PUSH, METHOD_LINK}
+# Idempotency key of the pey payment page of a Shopify order: "shopify:{orderId}" + this suffix.
+SHOPIFY_LINK_KEY_SUFFIX = ":link"
 MIN_EXPIRATION = 360
 MAX_EXPIRATION = 3600
 CONCEPT_MAX_LENGTH = 40
@@ -185,6 +187,17 @@ def public(charge: dict, qr_image: str | None = None) -> dict:
     if charge.get("paymentUrl"):
         result["paymentUrl"] = charge["paymentUrl"]
     return result
+
+
+def shopify_order_charges(merchant_id: str, order_id: str) -> list[dict]:
+    """Return the charges of a Shopify order: its CoDi QR and, if the buyer opened it, its pey payment page."""
+    found = []
+    for key in (f"shopify:{order_id}", f"shopify:{order_id}{SHOPIFY_LINK_KEY_SUFFIX}"):
+        record = store.get_idempotency(merchant_id, key)
+        charge = store.get_charge(merchant_id, record["chargeId"]) if record and record.get("chargeId") else None
+        if charge:
+            found.append(charge)
+    return found
 
 
 def record_payment(merchant_id: str, charge_id: str, transaction_id: str, amount: float, paid_at: int) -> bool:
