@@ -33,6 +33,7 @@ costaría ~US$1,490 al mes.
 | Diseño | Con 1,000 tiendas | ¿pey lo puede operar como servicio? |
 |---|---|:---:|
 | Un despliegue del backend por tienda | 1,000 backends que actualizar y vigilar | ❌ |
+| Un secreto de Secrets Manager por tienda | ~US$400 al mes solo en secretos | ✅ |
 | Una llave KMS y un secreto de Secrets Manager por tienda | ~US$1,400 al mes solo en llaves y secretos | ✅ |
 | **Cobro Ya**: una llave KMS con contexto de cifrado por comercio | **~US$2.76 al mes en total** | ✅ |
 
@@ -51,6 +52,8 @@ backend; los ids de transacción van recortados.
 | 10 dic 2026, 14:08 | Shopify | QR | $1.00 | Pagado; pedido marcado como pagado en Shopify | `01M9GS…` |
 | 14 dic 2026, 21:38 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9VW…` |
 | 14 dic 2026, 22:58 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W1…` |
+| 15 dic 2026, 00:52 | WordPress (shortcode, sin pedido de WooCommerce) | Página de pago de pey, desde el celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W7…` |
+| 15 dic 2026, 01:02 | WooCommerce | Solicitud al celular | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W8…` |
 
 También se probaron los cobros que vencen sin pago: en WooCommerce el aviso de vencimiento llegó a la tienda, y en
 Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05).
