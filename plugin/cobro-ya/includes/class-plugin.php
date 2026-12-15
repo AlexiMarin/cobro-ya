@@ -25,6 +25,7 @@ final class Cobro_Ya_Plugin {
 		add_filter( 'plugin_action_links_' . plugin_basename( COBRO_YA_FILE ), array( __CLASS__, 'add_action_links' ) );
 
 		Cobro_Ya_Settings::boot();
+		Cobro_Ya_Payments::boot();
 	}
 
 	/**

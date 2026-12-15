@@ -157,6 +157,22 @@ class Cobro_Ya_Rest {
 
 		do_action( 'cobro_ya_notification', $payload );
 
+		// A payment from the [cobro_ya] shortcode has no WooCommerce order: its own record is updated.
+		if ( Cobro_Ya_Payments::handles( (string) ( $payload['orderId'] ?? '' ) ) ) {
+			$status = Cobro_Ya_Payments::apply_notification( $payload );
+			return self::no_store(
+				null === $status
+					? array(
+						'handled' => false,
+						'reason'  => 'payment_not_found',
+					)
+					: array(
+						'handled' => true,
+						'status'  => $status,
+					)
+			);
+		}
+
 		if ( ! class_exists( 'WooCommerce' ) || empty( $payload['orderId'] ) ) {
 			return self::no_store( array( 'handled' => false ) );
 		}

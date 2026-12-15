@@ -43,3 +43,36 @@
 .cobro-ya-payment[data-status="cancelled"] .cobro-ya-payment__state {
 	color: #b32d2e;
 }
+
+/* [cobro_ya] shortcode box. */
+.cobro-ya-button__concept {
+	margin: 0;
+	font-weight: 600;
+}
+
+.cobro-ya-button__actions p {
+	margin: 0.75em 0;
+}
+
+.cobro-ya-button__phone {
+	font-size: 0.9em;
+	opacity: 0.85;
+}
+
+.cobro-ya-button__link {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.cobro-ya-button [hidden] {
+	display: none;
+}
+
+.cobro-ya-button[data-status="paid"] .cobro-ya-payment__state {
+	color: #008a20;
+}
