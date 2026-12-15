@@ -1,18 +1,59 @@
-# Cobro Ya
+# Cobro Ya — cobros con CoDi® para WooCommerce y Shopify
+
+[![CI](https://github.com/AlexiMarin/cobro-ya/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexiMarin/cobro-ya/actions/workflows/ci.yml)
 
 Cobra con **CoDi®** en tu tienda en línea, sin comisión por transacción, usando la [API de pey](https://docs.pey.mx).
-El dinero llega directo a la cuenta de pey del comercio.
+El dinero llega directo a la **cuenta bancaria** del comercio.
 
-Cobro Ya tiene tres partes:
+▶️ **[Video de 3 minutos](https://youtu.be/TU_VIDEO)** ·
+🛒 **[Tienda demo WooCommerce](https://hackaton-wordpress.aleximarin.com/)** ·
+🛍️ **[Tienda demo Shopify](https://cobro-ya-demo.myshopify.com/)** (contraseña en la entrega) ·
+⬇️ **[Descargar plugin](../../releases/latest)**
 
-| Parte | Carpeta | Qué hace |
-|---|---|---|
-| Plugin de WordPress | [`plugin/cobro-ya`](plugin/cobro-ya) | Método de pago CoDi para WooCommerce (checkout clásico y de bloques) |
-| App de Shopify | [`shopify`](shopify) | Método de pago manual + extensión que muestra el QR en la página de Gracias |
-| Backend | [`backend`](backend) + [`infra`](infra) | AWS Lambda (Python) + API Gateway + DynamoDB, desplegado con AWS CDK |
+> Proyecto para el **Hackatón México 2026**. Participa en el **Bounty de WordPress** y en el **Bounty de Shopify** de pey.
+> Stack de los bounties: **AWS CDK · AWS Lambda (Python 3.12) · API Gateway · DynamoDB**.
 
-Las dos tiendas usan el mismo backend. Cada comercio conecta **su propia API key de pey**; el backend la guarda
-cifrada con KMS y nunca llega al navegador ni a la base de datos de WordPress.
+## Por qué le sirve a pey
+
+- **Un solo backend para todas las tiendas.** pey lo despliega una vez; los comercios solo instalan el plugin o la app.
+- **Ningún recurso de AWS por tienda.** Una sola llave KMS (atada a cada comercio por el contexto de cifrado) y una
+  sola tabla. Una tienda sin ventas casi no cuesta.
+- **Cada instalación es un comercio nuevo** cobrando con CoDi a través de pey.
+
+| Tiendas | Pagos al mes | Costo AWS al mes (us-east-1) |
+|---:|---:|---:|
+| 1,000 | 10,000 | ~US$2.76 |
+| 10,000 | 100,000 | ~US$8.83 |
+| 10,000 | 1,000,000 | ~US$58.91 |
+| 50,000 | 5,000,000 | ~US$286 |
+
+Estimación sin capa gratuita. El mismo volumen con un recurso por tienda (una llave KMS y un secreto cada una)
+costaría ~US$1,490 al mes.
+
+| Diseño | Con 1,000 tiendas | ¿pey lo puede operar como servicio? |
+|---|---|:---:|
+| Un despliegue del backend por tienda | 1,000 backends que actualizar y vigilar | ❌ |
+| Una llave KMS y un secreto de Secrets Manager por tienda | ~US$1,400 al mes solo en llaves y secretos | ✅ |
+| **Cobro Ya**: una llave KMS con contexto de cifrado por comercio | **~US$2.76 al mes en total** | ✅ |
+
+**[Guía para pey: adoptarlo en un día →](ADOPCION.md)** Despliegue en la cuenta de pey, dominio propio para que la
+URL del webhook nunca cambie, alarmas, cómo se suma un comercio, costos, límites y qué se transfiere.
+
+## Probado en producción
+
+Pagos reales con CoDi® desde la app de un banco, con API keys de producción de pey (pey no tiene sandbox). Datos del
+backend; los ids de transacción van recortados.
+
+| Fecha (CDMX) | Tienda | Método | Monto | Resultado | Transacción |
+|---|---|---|---:|---|---|
+| 9 dic 2026, 18:19 | WooCommerce | QR | $1.00 | Pagado; aviso firmado entregado a WordPress | `01M9EN…` |
+| 9 dic 2026, 19:05 | WooCommerce | QR | $1.00 | Pagado; aviso firmado entregado a WordPress | `01M9ER…` |
+| 10 dic 2026, 14:08 | Shopify | QR | $1.00 | Pagado; pedido marcado como pagado en Shopify | `01M9GS…` |
+| 14 dic 2026, 21:38 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9VW…` |
+| 14 dic 2026, 22:58 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9W1…` |
+
+También se probaron los cobros que vencen sin pago: en WooCommerce el aviso de vencimiento llegó a la tienda, y en
+Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05).
 
 ## Cómo se ve el pago
 
@@ -28,15 +69,36 @@ cifrada con KMS y nunca llega al navegador ni a la base de datos de WordPress.
 5. Si se acaba el tiempo, el cliente puede generar un código nuevo. Si nadie paga, el pedido se cancela y el inventario
    regresa.
 
+**WordPress sin WooCommerce** ([ejemplo en vivo](https://hackaton-wordpress.aleximarin.com/donacion/))
+
+1. En cualquier página se pone `[cobro_ya monto="150" concepto="Donación"]`: sirve para donaciones, cursos, citas o
+   servicios.
+2. El visitante toca **Pagar con CoDi®** y ve el QR con la cuenta regresiva, o **Pagar desde este celular** para abrir
+   la página de pago de pey y regresar a la misma página.
+3. La página confirma el pago sola y el comercio lo ve en **Pagos CoDi**. El monto va firmado: nadie lo puede cambiar
+   desde el navegador.
+
 **Shopify**
 
 1. En el checkout el cliente elige **Pagar con CoDi®** (un método de pago manual).
 2. En la página de Gracias y en la de Estado del pedido, la extensión de Cobro Ya muestra el QR con la cuenta
-   regresiva.
+   regresiva. Quien compra desde el celular, y no puede escanear su propia pantalla, toca **Pagar desde este
+   celular** y paga en la página de pago de pey por el mismo monto y con el mismo tiempo límite.
 3. Al llegar el pago, el backend marca el pedido como pagado en Shopify (`orderMarkAsPaid`) y la página lo muestra.
 4. Si no se paga a tiempo, el backend cancela el pedido con `orderCancel`, regresa el inventario y avisa al cliente.
 
 ## Arquitectura
+
+Cobro Ya tiene tres partes:
+
+| Parte | Carpeta | Qué hace |
+|---|---|---|
+| Plugin de WordPress | [`plugin/cobro-ya`](plugin/cobro-ya) | Método de pago CoDi para WooCommerce (checkout clásico y de bloques) y shortcode `[cobro_ya]` para cualquier página |
+| App de Shopify | [`shopify`](shopify) | Método de pago manual + extensión que muestra el QR en la página de Gracias |
+| Backend | [`backend`](backend) + [`infra`](infra) | AWS Lambda (Python) + API Gateway + DynamoDB, desplegado con AWS CDK |
+
+Las dos tiendas usan el mismo backend. Cada comercio conecta **su propia API key de pey**; el backend la guarda
+cifrada con KMS y nunca llega al navegador ni a la base de datos de WordPress.
 
 ```
           WooCommerce (plugin PHP)            Shopify (extensión del checkout)
@@ -84,6 +146,19 @@ pedido, montos y estados (el teléfono se manda a pey para la solicitud de pago 
 | `GET /transaction/api-key` | Validar la API key al conectar la tienda y listar los cobros del comercio |
 | Webhooks de pago | Confirmar el pago en segundos (lo que recomienda pey, en vez de consultar) |
 | `GET /transaction/codi/qr/{id}`, `GET /transaction/{id}`, `GET /payment-link/{id}` | Solo para conciliar cobros vencidos cuyo webhook no llegó |
+
+## Seguridad y confiabilidad
+
+- La API key de pey y el secreto del webhook **nunca tocan WordPress ni el navegador**: se cifran con KMS en el backend.
+- Cada petición de la tienda va **firmada con HMAC**; cada webhook de pey se verifica con **Standard Webhooks**.
+- **Cada pago se aplica una sola vez**, aunque el webhook llegue repetido.
+- **Ningún aviso se pierde:** la notificación a la tienda pasa por SQS con reintentos y cola de mensajes fallidos con alarma.
+- **Conciliación cada 5 minutos** con pey por si un webhook no llega.
+- **Protección contra SSRF:** el backend solo llama a URLs públicas por HTTPS.
+- **Pago doble (QR y link del mismo pedido):** el pedido se marca pagado una vez y el segundo pago se etiqueta para devolverlo.
+- **Pedidos vencidos:** se cancelan solos y el inventario regresa.
+- **No se guardan datos personales** del comprador.
+- **86 pruebas** (backend con moto y aserciones de CDK) + lint de Python y PHP en CI.
 
 ## Requisitos
 
@@ -195,4 +270,6 @@ shopify/          app de Shopify y su checkout UI extension
   de Gracias, con el pedido ya creado y su pago pendiente. Shopify tampoco deja cambiar sus textos de "pedido
   confirmado". Aun así, el pedido no se queda abierto: si no se paga en el tiempo elegido, Cobro Ya lo cancela
   automáticamente en el panel de Shopify, regresa el inventario y le avisa al cliente.
+- **Pago doble en Shopify**: si alguien paga el QR y también la página de pago de pey, el pedido queda pagado y se
+  etiqueta `cobro-ya-pago-doble` para que el comercio reembolse uno de los dos pagos.
 - **Moneda**: solo MXN, porque CoDi solo cobra en pesos.
