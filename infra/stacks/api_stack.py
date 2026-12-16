@@ -30,6 +30,7 @@ PLUGIN_ROUTES = (
     (apigw.HttpMethod.PUT, "/v1/merchants/me"),
     (apigw.HttpMethod.POST, "/v1/charges"),
     (apigw.HttpMethod.GET, "/v1/charges/{chargeId}"),
+    (apigw.HttpMethod.GET, "/v1/charges/{chargeId}/refund-info"),
     (apigw.HttpMethod.GET, "/v1/transactions"),
 )
 SHOPIFY_ROUTES = (

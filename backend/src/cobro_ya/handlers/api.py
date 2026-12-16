@@ -88,6 +88,19 @@ def get_charge(event: dict) -> dict:
     return apigw.response(200, charges.public(charge))
 
 
+def get_refund_info(event: dict) -> dict:
+    """GET /v1/charges/{chargeId}/refund-info: the payer accounts of a charge, read from pey and never stored."""
+    merchant = auth.authenticate(event)
+    charge = store.get_charge(merchant["merchantId"], apigw.path_parameter(event, "chargeId"))
+    if not charge:
+        raise ApiError(404, "NOT_FOUND", "Charge not found.")
+    try:
+        payments = charges.refund_info(merchant, charge)
+    except PeyError as error:
+        raise ApiError(502, "PEY_UNAVAILABLE", error.message) from error
+    return apigw.response(200, {"chargeId": charge["chargeId"], "payments": payments})
+
+
 def list_transactions(event: dict) -> dict:
     """GET /v1/transactions: one page of the pey transactions of the store."""
     merchant = auth.authenticate(event)
@@ -116,5 +129,6 @@ ROUTES = {
     "PUT /v1/merchants/me": update_merchant,
     "POST /v1/charges": create_charge,
     "GET /v1/charges/{chargeId}": get_charge,
+    "GET /v1/charges/{chargeId}/refund-info": get_refund_info,
     "GET /v1/transactions": list_transactions,
 }

@@ -4,6 +4,7 @@ import json
 
 from cobro_ya import apigw, charges, crypto, log, signing, store
 from cobro_ya.errors import ApiError
+from cobro_ya.pey import PeyError
 
 QR_PAID = "codi.qr.payment_received"
 PUSH_PAID = "codi.pn.payment_received"
@@ -48,15 +49,16 @@ def _handle(event: dict) -> dict:
     except ValueError as exc:
         raise ApiError(400, "INVALID_JSON", "Invalid payload.") from exc
 
-    handled = apply_event(merchant_id, payload)
+    handled = apply_event(merchant, payload)
     store.mark_webhook_seen(merchant_id, webhook_id)
     log.info("webhook processed", merchantId=merchant_id, webhookId=webhook_id, type=payload.get("type"),
              handled=handled)
     return apigw.response(200, {"received": True, "handled": handled})
 
 
-def apply_event(merchant_id: str, payload: dict) -> bool:
+def apply_event(merchant: dict, payload: dict) -> bool:
     """Record the payments carried by a pey event. Return False when the event does not belong to a known charge."""
+    merchant_id = merchant["merchantId"]
     event_type = payload.get("type")
 
     if event_type in (QR_PAID, PUSH_PAID):
@@ -64,8 +66,10 @@ def apply_event(merchant_id: str, payload: dict) -> bool:
         charge_id = _charge_for(merchant_id, reference, payload)
         if not charge_id:
             return False
-        charges.record_payment(merchant_id, charge_id, str(payload["transactionId"]), payload.get("amount", 0),
-                               payload.get("datePaid") or 0)
+        transaction_id = str(payload["transactionId"])
+        confirmed = _confirm_with_pey(merchant, charge_id, transaction_id)
+        amount = confirmed["amount"] if confirmed and "amount" in confirmed else payload.get("amount", 0)
+        charges.record_payment(merchant_id, charge_id, transaction_id, amount, payload.get("datePaid") or 0)
         return True
 
     if event_type == LINK_UPDATED:
@@ -76,11 +80,37 @@ def apply_event(merchant_id: str, payload: dict) -> bool:
         if not charge_id:
             return False
         for transaction in payload.get("transactions") or []:
+            _confirm_with_pey(merchant, charge_id, str(transaction["transactionId"]))
             charges.record_payment(merchant_id, charge_id, str(transaction["transactionId"]),
                                    transaction.get("amount", 0), transaction.get("datePaid") or 0)
         return True
 
     return False
+
+
+def _confirm_with_pey(merchant: dict, charge_id: str, transaction_id: str) -> dict | None:
+    """Ask pey for a transaction before recording it, so a signed webhook alone never marks an order as paid.
+
+    Only for WordPress charges; returns None for Shopify. When pey does not answer or does not confirm the payment,
+    the webhook is answered with 503 so pey delivers it again; the reconciler is the safety net.
+    """
+    merchant_id = merchant["merchantId"]
+    charge = store.get_charge(merchant_id, charge_id)
+    if charge and charge.get("channel") == "shopify":
+        return None
+
+    try:
+        transaction = charges.pey_client(merchant).get_transaction(transaction_id)
+    except PeyError as error:
+        log.warning("payment not confirmed: pey did not answer", merchantId=merchant_id, chargeId=charge_id,
+                    transactionId=transaction_id, status=error.status)
+        raise ApiError(503, "NOT_CONFIRMED", "The payment could not be confirmed with pey yet.") from error
+
+    if str(transaction.get("status", "")).upper() != "PAID":
+        log.warning("payment not confirmed by pey", merchantId=merchant_id, chargeId=charge_id,
+                    transactionId=transaction_id, status=transaction.get("status"))
+        raise ApiError(503, "NOT_CONFIRMED", "pey has not confirmed this payment yet.")
+    return transaction
 
 
 def _charge_for(merchant_id: str, reference, payload: dict) -> str | None:

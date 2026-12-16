@@ -57,7 +57,8 @@ def test_http_api_routes_and_throttling():
     routes = {resource["Properties"]["RouteKey"] for resource in api.find_resources("AWS::ApiGatewayV2::Route").values()}
     assert routes == {
         "POST /v1/merchants", "GET /v1/merchants/me", "PUT /v1/merchants/me", "POST /v1/charges",
-        "GET /v1/charges/{chargeId}", "GET /v1/transactions", "POST /v1/webhooks/{merchantId}",
+        "GET /v1/charges/{chargeId}", "GET /v1/charges/{chargeId}/refund-info",
+        "GET /v1/transactions", "POST /v1/webhooks/{merchantId}",
     }
     api.has_resource_properties("AWS::ApiGatewayV2::Stage", {
         "StageName": "$default",

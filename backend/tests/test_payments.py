@@ -25,7 +25,7 @@ def shop(aws_env, fake_pey):
         "notifyUrl": "https://shop.example.com/wp-json/cobro-ya/v1/notify",
     }))
     call(api.handler, api_event("PUT /v1/merchants/me", {"webhookSecret": SECRET}, token=merchant["siteToken"]))
-    return merchant
+    return {**merchant, "pey": fake_pey}
 
 
 def create_charge(shop, **overrides):
@@ -54,7 +54,13 @@ def webhook_event(shop, payload, message_id="msg_1", secret=SECRET):
     }
 
 
+def settle(shop, transaction_id, amount=100, **fields):
+    """Make the fake pey confirm a transaction as paid."""
+    shop["pey"].transactions[transaction_id] = {"id": transaction_id, "status": "PAID", "amount": amount, **fields}
+
+
 def qr_payment(shop, charge, transaction_id="01TX1", amount=100):
+    settle(shop, transaction_id, amount)
     return {"type": "codi.qr.payment_received", "codiQrId": pey_ref(shop, charge), "transactionId": transaction_id,
             "amount": amount, "datePaid": int(time.time()), "concept": "Pedido 77", "numRef": "77",
             "metadata": {"externalMetadata": {"chargeId": charge["chargeId"]}}}
@@ -127,6 +133,7 @@ def test_unknown_reference_is_acknowledged(shop, aws_env):
 def test_push_webhook(shop, aws_env):
     charge = create_charge(shop, method="pn", phoneNumber="5512345678")
     reference = pey_ref(shop, charge)
+    settle(shop, reference)
     payload = {"type": "codi.pn.payment_received", "transactionId": reference, "amount": 100, "datePaid": 1}
     call(webhook.handler, webhook_event(shop, payload))
     assert get_charge(shop, charge)["status"] == "paid"
@@ -135,6 +142,7 @@ def test_push_webhook(shop, aws_env):
 def test_payment_link_webhook(shop, aws_env):
     charge = create_charge(shop, method="link", successUrl="https://shop.example.com/ok",
                            backUrl="https://shop.example.com/back")
+    settle(shop, "01CARD1")
     payload = {"type": "payment_link.status_updated", "paymentLinkId": pey_ref(shop, charge), "status": "PAID",
                "clientReferenceId": charge["chargeId"], "remainingAmount": 0,
                "transactions": [{"transactionId": "01CARD1", "paymentMethod": "CARD", "amount": 100, "datePaid": 1}]}
@@ -252,3 +260,63 @@ def test_new_charge_is_not_due_before_it_expires(shop, aws_env, fake_pey):
     create_charge(shop)
     assert store.due_charges(int(time.time())) == []
     assert reconcile.handler({}, None) == {"due": 0, "checked": 0}
+
+
+def test_payment_is_not_recorded_until_pey_confirms_it(shop, aws_env):
+    charge = create_charge(shop)
+    event = webhook_event(shop, qr_payment(shop, charge))
+    shop["pey"].transactions["01TX1"]["status"] = "PENDING"
+
+    status, body = call(webhook.handler, event)
+    assert status == 503 and body["error"]["code"] == "NOT_CONFIRMED"
+    assert get_charge(shop, charge)["status"] == "pending"
+    assert queued_messages(aws_env["queue_url"]) == []
+
+    settle(shop, "01TX1")
+    status, _ = call(webhook.handler, event)
+    assert status == 200
+    assert get_charge(shop, charge)["status"] == "paid"
+
+
+def test_webhook_is_retried_when_pey_does_not_answer(shop, aws_env):
+    charge = create_charge(shop)
+    event = webhook_event(shop, qr_payment(shop, charge))
+    shop["pey"].fail_next = (401, {"message": "Unauthorized", "type": "UNAUTHORIZED"})
+    status, _ = call(webhook.handler, event)
+    assert status == 503
+    assert get_charge(shop, charge)["status"] == "pending"
+
+
+def test_amount_confirmed_by_pey_wins_over_the_webhook(shop, aws_env):
+    charge = create_charge(shop)
+    event = webhook_event(shop, qr_payment(shop, charge))
+    settle(shop, "01TX1", amount=40)
+    call(webhook.handler, event)
+    current = get_charge(shop, charge)
+    assert current["status"] == "partial" and current["paidAmount"] == 40
+
+
+def refund_info(shop, charge):
+    return call(api.handler, api_event("GET /v1/charges/{chargeId}/refund-info", token=shop["siteToken"],
+                                       path={"chargeId": charge["chargeId"]}))
+
+
+def test_refund_info_reads_the_payer_account_and_does_not_store_it(shop, aws_env):
+    charge = create_charge(shop)
+    event = webhook_event(shop, qr_payment(shop, charge))
+    clabe = "012180001234567891"
+    settle(shop, "01TX1", metadata={"clabe": clabe, "bankCode": 40012, "trackingKey": "TRACK1"}, paymentMethod="CODI")
+    call(webhook.handler, event)
+
+    status, body = refund_info(shop, charge)
+    assert status == 200
+    payment = body["payments"][0]
+    assert (payment["clabe"], payment["bankCode"], payment["trackingKey"]) == (clabe, "40012", "TRACK1")
+    assert clabe not in str(store.get_charge(shop["merchantId"], charge["chargeId"]))
+
+
+def test_refund_info_of_unpaid_and_unknown_charges(shop, aws_env):
+    status, body = refund_info(shop, create_charge(shop))
+    assert status == 200 and body["payments"] == []
+    status, _ = refund_info(shop, {"chargeId": "ch_unknown"})
+    assert status == 404

@@ -189,6 +189,26 @@ def public(charge: dict, qr_image: str | None = None) -> dict:
     return result
 
 
+def refund_info(merchant: dict, charge: dict) -> list[dict]:
+    """Return what the store needs to refund each payment of a charge by SPEI. pey has no refunds API."""
+    client = pey_client(merchant)
+    payments = []
+    for transaction_id in sorted(charge.get("transactionIds") or []):
+        transaction = client.get_transaction(transaction_id)
+        metadata = transaction.get("metadata") or {}
+        clabe = str(metadata.get("clabe") or "")
+        payments.append({
+            "transactionId": transaction_id,
+            "amount": transaction.get("amount", 0),
+            "paymentMethod": transaction.get("paymentMethod") or "",
+            "datePaid": transaction.get("datePaid"),
+            "clabe": clabe if re.fullmatch(r"[0-9]{18}", clabe) else "",
+            "bankCode": str(metadata.get("bankCode") or ""),
+            "trackingKey": str(metadata.get("trackingKey") or ""),
+        })
+    return payments
+
+
 def shopify_order_charges(merchant_id: str, order_id: str) -> list[dict]:
     """Return the charges of a Shopify order: its CoDi QR and, if the buyer opened it, its pey payment page."""
     found = []
