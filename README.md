@@ -24,7 +24,7 @@ Cada bounty tiene su propio entregable, que se instala y se usa por separado. Lo
 | **Cobros con CoDi®** | QR, solicitud al celular y página de pago de pey | QR y página de pago de pey, en la página de Gracias |
 | **Al recibir el pago** | El pedido pasa a Procesando | La orden se marca como pagada |
 | **Si nadie paga** | El pedido se cancela solo | La orden se cancela sola y el inventario regresa |
-| **También incluye** | Shortcode `[cobro_ya]`, detalle del pago en el pedido y página de transacciones | Página de configuración del comercio y etiquetas para pagos tardíos o dobles |
+| **También incluye** | Anticipos, pago dividido, guía de reembolso, shortcode `[cobro_ya]`, detalle del pago en el pedido y página de transacciones | Página de configuración del comercio y etiquetas para pagos tardíos o dobles |
 | **Demo** | [Tienda](https://hackaton-wordpress.aleximarin.com/) y [donación](https://hackaton-wordpress.aleximarin.com/donacion/) | [Tienda](https://cobro-ya-demo.myshopify.com/) (contraseña en la entrega) |
 | **Instalación** | [ZIP del plugin](../../releases/latest) · [pasos](#instalar-en-woocommerce) | [Pasos](#instalar-en-shopify) |
 
@@ -38,6 +38,20 @@ Cada bounty tiene su propio entregable, que se instala y se usa por separado. Lo
 
 El plugin se instala en WordPress con un ZIP, y la extensión se publica con Shopify CLI, porque corren en esas plataformas
 y no en AWS.
+
+## Cuánto ahorra el comercio
+
+Lo que cobraría una tarjeta por el mismo pedido, con una tarifa de referencia de **3.6% + $3 MXN, más IVA**:
+
+| Pedido | Comisión con tarjeta | Comisión por transacción con CoDi® | Ahorro |
+|---:|---:|---:|---:|
+| $200 | $11.83 | $0 | **$11.83** |
+| $500 | $24.36 | $0 | **$24.36** |
+| $1,000 | $45.24 | $0 | **$45.24** |
+| $2,500 | $107.88 | $0 | **$107.88** |
+
+Una tienda con **100 pedidos de $500 al mes se ahorra $2,436 al mes**. Cálculo: `(monto × 3.6% + $3) × 1.16`. La tarifa
+exacta depende del procesador de cada comercio.
 
 ## Por qué le sirve a pey
 
@@ -55,6 +69,32 @@ y no en AWS.
 
 Estimación sin capa gratuita. El mismo volumen con un recurso por tienda (una llave KMS y un secreto cada una)
 costaría ~US$1,490 al mes.
+
+### Costo por cada 1,000 cobros pagados
+
+| Servicio de AWS (US$) | 10,000 cobros al mes | 100,000 cobros al mes | 1,000,000 de cobros al mes |
+|---|---:|---:|---:|
+| DynamoDB | 0.022 | 0.022 | 0.021 |
+| Lambda | 0.020 | 0.019 | 0.015 |
+| KMS | 0.104 | 0.014 | 0.004 |
+| API Gateway | 0.008 | 0.008 | 0.006 |
+| SQS | 0.027 | 0.004 | 0.002 |
+| Logs, alarmas y trazas | 0.093 | 0.020 | 0.010 |
+| Transferencia y scheduler | 0.002 | 0.002 | 0.001 |
+| **Total por cada 1,000 cobros** | **~US$0.28** | **~US$0.09** | **~US$0.06** |
+
+Mismo modelo que la tabla anterior (1,000 tiendas en la primera columna y 10,000 en las otras dos). Incluye los QR que
+se abandonan: 1.5 cobros creados por cada uno pagado. Las sumas pueden variar por redondeo.
+
+Tres decisiones mantienen bajo ese costo:
+
+- **Cero scans.** Cada lectura de DynamoDB va por llave o por índice, así que no se encarece cuando crece la tabla.
+- **TTL.** Los registros se borran solos: cobros a los 90 días, webhooks procesados a los 7 y llaves de idempotencia a
+  los 2. El historial completo vive en pey.
+- **Conciliación central.** Una sola tarea cada 5 minutos revisa los cobros vencidos de todas las tiendas, con un índice
+  que solo contiene los pendientes. No hay un cron por tienda.
+
+### Comparación con otros diseños
 
 | Diseño | Con 1,000 tiendas | ¿pey lo puede operar como servicio? |
 |---|---|:---:|
@@ -85,6 +125,11 @@ backend; los ids de transacción van recortados.
 | 15 dic 2026, 17:12 | Shopify | QR | $0.01 | Pagado; pedido marcado como pagado en Shopify | `01M9XZ…NVGZ` |
 | 15 dic 2026, 17:14 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…ZSNF` |
 | 15 dic 2026, 17:15 | WordPress (shortcode, sin pedido de WooCommerce) | QR | $0.01 | Pagado; aviso firmado entregado a WordPress | `01M9XZ…QZ80` |
+| 15 dic 2026, 21:20 | WooCommerce | QR | $0.01 | Pagado; confirmado con pey antes de registrarlo | `01M9YD…9Z2E` |
+| 15 dic 2026, 21:27 | WooCommerce | QR, anticipo | $0.02 | Pagado; pedido en espera del resto | `01M9YE…BEFR` |
+| 15 dic 2026, 21:28 | WooCommerce | QR, resto del anticipo | $0.03 | Pagado; pedido completo | `01M9YE…18FS` |
+| 15 dic 2026, 21:33 | WooCommerce | QR, pago dividido (1 de 2) | $0.03 | Pagado; pedido en espera de la otra parte | `01M9YE…23TD` |
+| 15 dic 2026, 21:33 | WooCommerce | QR, pago dividido (2 de 2) | $0.03 | Pagado; pedido completo | `01M9YE…CZ8T` |
 
 También se probaron los cobros que vencen sin pago: en WooCommerce el pedido se canceló solo unos 10 minutos después de
 vencer el cobro (15 dic 2026, 01:24), y en Shopify el pedido se canceló solo y el inventario regresó (10 dic 2026, 14:05).
@@ -102,6 +147,24 @@ vencer el cobro (15 dic 2026, 01:24), y en Shopify el pedido se canceló solo y 
 4. Si la solicitud al celular no llega, el cliente puede cambiar a un QR para el mismo pedido.
 5. Si se acaba el tiempo, el cliente puede generar un código nuevo. Si nadie paga, el pedido se cancela unos 10
    minutos después, tras confirmar con pey que no hubo pago, y el inventario regresa.
+
+**WooCommerce: anticipo y pago dividido**
+
+El comercio los activa en WooCommerce → Ajustes → Pagos → Cobro Ya. El cliente los elige en la página del QR, en
+**Otras formas de pagar**, antes de pagar.
+
+| Opción | Cómo funciona | Total mínimo | Producto para probarla |
+|---|---|---:|---|
+| **Anticipo** | Paga ahora el porcentaje que define el comercio y el resto después, desde un enlace | $0.02 | [Taza para probar anticipo](https://hackaton-wordpress.aleximarin.com/product/taza-para-probar-anticipo/) |
+| **Pago dividido** | El cliente escribe entre cuántas personas (2 a 50), cada una con su enlace y su QR | $0.01 por persona | [Taza para probar pago dividido](https://hackaton-wordpress.aleximarin.com/product/taza-para-probar-pago-dividido/) |
+
+Con la taza de $0.01 no aparecen, porque un centavo no se puede dividir. Con el primer pago el pedido queda **En
+espera** y, cuando se cubre el total, pasa a **Procesando**. Si nadie paga, se cancela solo; si ya hubo algún pago, el
+comercio decide si espera el resto o lo devuelve.
+
+| Elegir cómo pagar | Anticipo | Pago dividido |
+|:---:|:---:|:---:|
+| <img src="media/woocommerce-qr-dividido.png" width="260" alt="Página de pago con el QR y los botones para pagar un anticipo o dividir el pago"> | <img src="media/woocommerce-anticipo.png" width="340" alt="Anticipo pagado y resto del pago pendiente, con su enlace"> | <img src="media/woocommerce-pago-dividido.png" width="260" alt="Pago dividido entre dos personas, cada una con su enlace y un botón de WhatsApp"> |
 
 **WordPress sin WooCommerce** ([ejemplo en vivo](https://hackaton-wordpress.aleximarin.com/donacion/))
 
@@ -121,6 +184,39 @@ vencer el cobro (15 dic 2026, 01:24), y en Shopify el pedido se canceló solo y 
 3. Al llegar el pago, el backend marca el pedido como pagado en Shopify (`orderMarkAsPaid`) y la página lo muestra.
 4. Si no se paga a tiempo, el backend cancela el pedido con `orderCancel`, regresa el inventario y avisa al cliente.
 
+## Cómo lo ve el comercio
+
+En las capturas se taparon los códigos QR, los correos, las CLABE, las claves de rastreo y parte de los ids.
+
+**El pago en el pedido y el reembolso guiado.** Cada pedido muestra su estado, sus transacciones de pey y quién ya pagó.
+Como pey todavía no tiene API de reembolsos, el plugin muestra los datos para hacer el SPEI de regreso y registra el
+reembolso en WooCommerce. El plugin no mueve dinero.
+
+| Pago en el pedido | Reembolso guiado |
+|:---:|:---:|
+| <img src="media/woocommerce-pedido-pagado.png" width="280" alt="Detalle de un pago dividido, ya pagado, en el pedido de WooCommerce"> | <img src="media/woocommerce-reembolso.png" width="277" alt="Datos para reembolsar por SPEI y formulario para registrar el reembolso"> |
+
+**Transacciones CoDi:** los cobros de la API key del comercio, con su pedido o pago.
+
+<img src="media/woocommerce-transacciones.png" width="800" alt="Lista de transacciones CoDi con fecha, monto, estado, método y pedido">
+
+<details>
+<summary><b>Más capturas:</b> página de anticipo, pagos del shortcode y ajustes</summary>
+
+**QR con opción de anticipo**
+
+<img src="media/woocommerce-qr-anticipo.png" width="320" alt="Página de pago con el QR y el botón para pagar un anticipo">
+
+**Pagos CoDi** (shortcode, sin pedido de WooCommerce)
+
+<img src="media/wordpress-pagos-codi.png" width="800" alt="Lista de pagos hechos con el shortcode, pagados y vencidos">
+
+**Ajustes del método de pago**
+
+<img src="media/woocommerce-ajustes.png" width="800" alt="Ajustes de Cobro Ya en WooCommerce: título, descripción, métodos y minutos para pagar">
+
+</details>
+
 ## Arquitectura
 
 Cobro Ya tiene tres partes:
@@ -132,11 +228,11 @@ Cobro Ya tiene tres partes:
 | Backend | [`backend`](backend) + [`infra`](infra) | AWS Lambda (Python) + API Gateway + DynamoDB, desplegado con AWS CDK |
 
 Las dos tiendas usan el mismo backend. Cada comercio conecta **su propia API key de pey**; el backend la guarda
-cifrada con KMS y nunca llega al navegador ni a la base de datos de WordPress.
+cifrada con KMS y no se guarda en WordPress. El dinero nunca pasa por Cobro Ya: llega directo a la cuenta del comercio.
 
 ```
           WooCommerce (plugin PHP)            Shopify (extensión del checkout)
-                    │  HMAC por tienda                 │  session token de Shopify
+                    │  token por tienda                │  session token de Shopify
                     ▼                                  ▼
              ┌──────────────── API Gateway (HTTP API) ────────────────┐
              │  /v1/*  ApiFunction        /shopify/*  ShopifyFunction │
@@ -150,7 +246,7 @@ cifrada con KMS y nunca llega al navegador ni a la base de datos de WordPress.
 ```
 
 - **ApiFunction** (`/v1/*`): registra comercios, crea cobros (QR, push o link de pago) y consulta su estado. Cada
-  petición del plugin va firmada con HMAC usando el token de la tienda.
+  petición del plugin se autentica con el token de la tienda.
 - **WebhookFunction** (`/v1/webhooks/{merchantId}`): recibe los webhooks de pey (`codi.qr.payment_received`,
   `codi.pn.payment_received`, cambios del link de pago), verifica la firma con el secreto `whsec_…` de ese comercio
   ([Standard Webhooks](https://www.standardwebhooks.com/)) y registra el pago una sola vez aunque el webhook llegue
@@ -179,20 +275,67 @@ pedido, montos y estados (el teléfono se manda a pey para la solicitud de pago 
 | `POST /payment-link/create` | Página de pago de pey (CoDi y, si el comercio los activó, tarjetas, Apple Pay y Google Pay) |
 | `GET /transaction/api-key` | Validar la API key al conectar la tienda y listar los cobros del comercio |
 | Webhooks de pago | Confirmar el pago en segundos (lo que recomienda pey, en vez de consultar) |
-| `GET /transaction/codi/qr/{id}`, `GET /transaction/{id}`, `GET /payment-link/{id}` | Solo para conciliar cobros vencidos cuyo webhook no llegó |
+| `GET /transaction/{id}` | Confirmar con pey cada pago de WordPress que avisa el webhook, antes de registrarlo |
+| `GET /transaction/codi/qr/{id}`, `GET /transaction/{id}`, `GET /payment-link/{id}` | Conciliar cobros vencidos cuyo webhook no llegó |
+
+### Instalación en minutos
+
+Se instala en minutos: zip en WordPress u OAuth en Shopify, cada tienda conecta su propia llave de pey (validada y
+guardada cifrada) y una lista de pasos la guía hasta quedar lista para cobrar.
+
+**Shopify:** se instala con OAuth (tokens que expiran, permisos mínimos `read_orders`/`write_orders` y webhooks de
+privacidad de Shopify).
 
 ## Seguridad y confiabilidad
 
-- La API key de pey y el secreto del webhook **nunca tocan WordPress ni el navegador**: se cifran con KMS en el backend.
-- Cada petición de la tienda va **firmada con HMAC**; cada webhook de pey se verifica con **Standard Webhooks**.
+- **El dinero nunca pasa por Cobro Ya:** llega directo a la cuenta del comercio.
+- La API key de pey y el secreto del webhook **se guardan cifrados con KMS en el backend**, no en WordPress.
 - **Cada pago se aplica una sola vez**, aunque el webhook llegue repetido.
 - **Ningún aviso se pierde:** la notificación a la tienda pasa por SQS con reintentos y cola de mensajes fallidos con alarma.
+- **Doble confirmación en WordPress:** además de verificar la firma del webhook, el backend le pregunta a pey por la
+  transacción antes de registrar el pago. Si pey no la confirma, no se registra y se pide el reintento.
 - **Conciliación cada 5 minutos** con pey por si un webhook no llega.
 - **Protección contra SSRF:** el backend solo llama a URLs públicas por HTTPS.
 - **Pago doble (QR y link del mismo pedido):** el pedido se marca pagado una vez y el segundo pago se etiqueta para devolverlo.
 - **Pedidos vencidos:** se cancelan solos y el inventario regresa.
 - **No se guardan datos personales** del comprador.
-- **86 pruebas** (backend con moto y aserciones de CDK) + lint de Python y PHP en CI.
+- **91 pruebas** (backend con moto y aserciones de CDK) + lint de Python y PHP en CI.
+
+### Firmas
+
+| Comunicación | Cómo se verifica |
+|---|---|
+| pey → backend | Firma [Standard Webhooks](https://www.standardwebhooks.com/) (HMAC-SHA256) con el secreto de cada comercio; se rechaza si tiene más de 5 minutos |
+| Backend → WordPress | HMAC-SHA256 sobre la fecha y el cuerpo del aviso; se rechaza si tiene más de 5 minutos |
+| WordPress → backend | Token propio de cada tienda por HTTPS; el backend solo guarda su hash |
+| Extensión de Shopify → backend | Session token firmado por Shopify (JWT HS256) |
+| Shopify → backend | HMAC-SHA256 en la instalación y en los webhooks |
+
+### Idempotencia
+
+- **Al crear el cobro:** cada intento lleva una llave de idempotencia. Si la petición se repite, el backend regresa el
+  cobro que ya existe en vez de crear otro.
+- **Al recibir el pago:** se descartan los webhooks repetidos por su id, y cada transacción de pey se registra una sola
+  vez, aunque la reporten el webhook y la conciliación.
+
+### Límite de intentos
+
+| Qué se limita | Límite |
+|---|---|
+| Peticiones a la API | 50 por segundo, con ráfagas de 100 |
+| Registro de comercios (`POST /v1/merchants`) | 2 por segundo, con ráfagas de 5 |
+| Pagos nuevos con el shortcode | 60 por hora por IP (ajustable con un filtro de WordPress) |
+| Consultas a pey que fallan | 3 intentos con espera entre ellos |
+| Avisos a la tienda | 10 entregas con espera creciente; después, cola de mensajes fallidos con alarma |
+
+### Qué pasa si se cae pey
+
+- **Al crear un cobro:** el cliente ve un error y puede volver a intentarlo. La llave de idempotencia se libera para que
+  el reintento funcione.
+- **Con un cobro ya creado:** si el webhook no llega, la conciliación le pregunta a pey después del vencimiento. Si pey
+  no responde, vuelve a intentarlo unos 5 minutos después.
+- **No se cancela a ciegas:** Cobro Ya solo da por vencido un cobro cuando pey responde que no hubo pago.
+- **Al conectar una tienda:** si pey no puede validar la API key, no se guarda y se pide reintentar.
 
 ## Requisitos
 
@@ -299,7 +442,8 @@ shopify/          app de Shopify y su checkout UI extension
 
 ## Limitaciones conocidas
 
-- **Reembolsos**: manuales, desde el banco o el portal de pey, porque pey todavía no tiene API de reembolsos.
+- **Reembolsos**: el dinero se devuelve a mano, por SPEI desde el banco, porque pey todavía no tiene API de reembolsos.
+  En WooCommerce el plugin muestra los datos y registra el reembolso.
 - **Shopify**: los métodos de pago manuales no pueden cobrar dentro del checkout, así que el QR aparece en la página
   de Gracias, con el pedido ya creado y su pago pendiente. Shopify tampoco deja cambiar sus textos de "pedido
   confirmado". Aun así, el pedido no se queda abierto: si no se paga en el tiempo elegido, Cobro Ya lo cancela

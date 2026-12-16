@@ -22,7 +22,7 @@ Requisitos: AWS CLI con un perfil de la cuenta de pey, Node.js (para `npx aws-cd
 cp config.local.mk.example config.local.mk
 # PROFILE=<perfil de pey>  STAGE=prod  ALARM_EMAIL=<correo de guardia>  API_DOMAIN=<p. ej. codi-api.pey.mx>
 make install
-make test        # 86 pruebas, sin credenciales de AWS
+make test        # 91 pruebas, sin credenciales de AWS
 make deploy
 ```
 
