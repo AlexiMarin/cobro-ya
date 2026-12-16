@@ -22,6 +22,8 @@ class Cobro_Ya_Orders {
 	const META_CREATED_AT  = '_cobro_ya_created_at';
 	const META_ATTEMPT     = '_cobro_ya_attempt';
 	const META_PAYMENTS    = '_cobro_ya_payments';
+	const META_CHARGE_PAID = '_cobro_ya_charge_paid';
+	const META_CLOSED      = '_cobro_ya_closed_charges';
 	const LOCK_PREFIX      = 'cobro_ya_lock_';
 	const LOCK_TTL         = 30;
 	const AMOUNT_TOLERANCE = 0.009;
@@ -126,6 +128,74 @@ class Cobro_Ya_Orders {
 	}
 
 	/**
+	 * Runs a change on a freshly loaded order while holding its lock, waiting about a second for another request to finish.
+	 *
+	 * @param int      $order_id Order identifier.
+	 * @param callable $change   Receives the order and returns the result.
+	 * @return mixed|null Result of the change, or null when the lock could not be taken or the order does not exist.
+	 */
+	public static function with_lock( $order_id, callable $change ) {
+		$order_id = absint( $order_id );
+		$tries    = 5;
+
+		while ( ! self::acquire_lock( $order_id ) ) {
+			if ( --$tries <= 0 ) {
+				return null;
+			}
+			usleep( 250000 );
+		}
+
+		try {
+			$order = wc_get_order( $order_id );
+			return $order instanceof WC_Order ? $change( $order ) : null;
+		} finally {
+			self::release_lock( $order_id );
+		}
+	}
+
+	/**
+	 * Links one more charge to an order without making it the main charge of its payment page.
+	 *
+	 * @param WC_Order $order     Order. The caller saves it.
+	 * @param string   $charge_id Charge identifier.
+	 * @return void
+	 */
+	public static function link_charge( WC_Order $order, $charge_id ) {
+		$charge_ids   = self::charge_ids( $order );
+		$charge_ids[] = (string) $charge_id;
+		$order->update_meta_data( self::META_CHARGE_IDS, array_values( array_unique( $charge_ids ) ) );
+	}
+
+	/**
+	 * Returns how much each charge of an order has received, keyed by charge identifier.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return array<string, float>
+	 */
+	public static function paid_by_charge( WC_Order $order ) {
+		$paid = $order->get_meta( self::META_CHARGE_PAID );
+
+		if ( is_array( $paid ) ) {
+			return $paid;
+		}
+
+		// Orders with payments recorded before version 0.4.0 only know the total: it belongs to their latest charge.
+		$total     = self::total_received( $order );
+		$charge_id = (string) $order->get_meta( self::META_CHARGE_ID );
+		return $total > 0 && '' !== $charge_id ? array( $charge_id => $total ) : array();
+	}
+
+	/**
+	 * Returns the total received by CoDi for an order.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return float
+	 */
+	public static function total_received( WC_Order $order ) {
+		return round( array_sum( self::payments( $order ) ), 2 );
+	}
+
+	/**
 	 * Returns the status the payment page shows: paid, partial, expired, cancelled or pending.
 	 *
 	 * @param WC_Order $order Order.
@@ -162,9 +232,13 @@ class Cobro_Ya_Orders {
 	 */
 	private static function record_payment( WC_Order $order, array $charge ) {
 		$transaction_id = sanitize_text_field( (string) ( $charge['transactionId'] ?? '' ) );
-		$paid_amount    = round( (float) ( $charge['paidAmount'] ?? $charge['amount'] ?? 0 ), 2 );
-		$payment_key    = '' !== $transaction_id ? $transaction_id : 'charge:' . sanitize_text_field( (string) ( $charge['chargeId'] ?? '' ) );
-		$payments       = self::payments( $order );
+		$charge_id      = sanitize_text_field( (string) ( $charge['chargeId'] ?? '' ) );
+		$charge_total   = round( (float) ( $charge['paidAmount'] ?? $charge['amount'] ?? 0 ), 2 );
+		$payment_key    = '' !== $transaction_id ? $transaction_id : 'charge:' . $charge_id;
+		$paid_by_charge = self::paid_by_charge( $order );
+		// The backend reports everything the charge has received, so only the difference is new.
+		$paid_amount = round( $charge_total - (float) ( $paid_by_charge[ $charge_id ] ?? 0 ), 2 );
+		$payments    = self::payments( $order );
 
 		if ( isset( $payments[ $payment_key ] ) || $paid_amount <= 0 ) {
 			return;
@@ -172,6 +246,8 @@ class Cobro_Ya_Orders {
 
 		$payments[ $payment_key ] = $paid_amount;
 		$order->update_meta_data( self::META_PAYMENTS, $payments );
+		$paid_by_charge[ $charge_id ] = $charge_total;
+		$order->update_meta_data( self::META_CHARGE_PAID, $paid_by_charge );
 
 		$amount_text = wc_price( $paid_amount, array( 'currency' => $order->get_currency() ) );
 
@@ -202,15 +278,22 @@ class Cobro_Ya_Orders {
 			return;
 		}
 
-		$order->update_status(
-			'on-hold',
-			sprintf(
-				__( 'Partial CoDi payment: %1$s received of %2$s (pey transaction %3$s). Collect the difference or refund the customer manually.', 'cobro-ya' ),
-				wc_price( $total_paid, array( 'currency' => $order->get_currency() ) ),
-				wc_price( (float) $order->get_total(), array( 'currency' => $order->get_currency() ) ),
-				$transaction_id
-			)
+		$note = sprintf(
+			Cobro_Ya_Plans::is_active( $order )
+				? __( 'CoDi payment in parts: %1$s received of %2$s (pey transaction %3$s). The order completes when the rest is paid.', 'cobro-ya' )
+				: __( 'Partial CoDi payment: %1$s received of %2$s (pey transaction %3$s). Collect the difference or refund the customer manually.', 'cobro-ya' ),
+			wc_price( $total_paid, array( 'currency' => $order->get_currency() ) ),
+			wc_price( (float) $order->get_total(), array( 'currency' => $order->get_currency() ) ),
+			$transaction_id
 		);
+
+		if ( $order->has_status( 'on-hold' ) ) {
+			$order->add_order_note( $note );
+			$order->save();
+			return;
+		}
+
+		$order->update_status( 'on-hold', $note );
 	}
 
 	/**
@@ -222,6 +305,14 @@ class Cobro_Ya_Orders {
 	 * @return void
 	 */
 	private static function cancel_expired( WC_Order $order, $charge_id ) {
+		if ( Cobro_Ya_Plans::was_used( $order ) ) {
+			if ( ! self::all_charges_closed( $order, $charge_id ) ) {
+				return;
+			}
+			self::cancel_unpaid( $order );
+			return;
+		}
+
 		$expires_at = (int) $order->get_meta( self::META_EXPIRES_AT );
 
 		if (
@@ -235,6 +326,35 @@ class Cobro_Ya_Orders {
 			return;
 		}
 
+		self::cancel_unpaid( $order );
+	}
+
+	/**
+	 * Marks a charge of an order paid in parts as closed and tells whether none of its charges can be paid any more.
+	 *
+	 * @param WC_Order $order     Order.
+	 * @param string   $charge_id Charge the backend closed as expired.
+	 * @return bool True when the order is still unpaid and every charge was closed.
+	 */
+	private static function all_charges_closed( WC_Order $order, $charge_id ) {
+		$closed   = $order->get_meta( self::META_CLOSED );
+		$closed   = is_array( $closed ) ? $closed : array();
+		$closed[] = (string) $charge_id;
+		$order->update_meta_data( self::META_CLOSED, array_values( array_unique( $closed ) ) );
+		$order->save();
+
+		return $order->has_status( 'pending' )
+			&& array() === self::payments( $order )
+			&& array() === array_diff( self::charge_ids( $order ), $closed );
+	}
+
+	/**
+	 * Cancels an unpaid order, unless the store opted out with a filter.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return void
+	 */
+	private static function cancel_unpaid( WC_Order $order ) {
 		/**
 		 * Filters whether Cobro Ya cancels an order whose CoDi payment time ran out without a payment.
 		 *

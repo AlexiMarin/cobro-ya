@@ -112,6 +112,16 @@ class Cobro_Ya_Api_Client {
 	}
 
 	/**
+	 * Returns the payer account of each payment of a charge, which the backend reads from pey and does not store.
+	 *
+	 * @param string $charge_id Charge identifier issued by the backend.
+	 * @return array|WP_Error Array with payments: transactionId, amount, clabe, bankCode and trackingKey.
+	 */
+	public function get_refund_info( $charge_id ) {
+		return $this->request( 'GET', '/v1/charges/' . rawurlencode( $charge_id ) . '/refund-info' );
+	}
+
+	/**
 	 * Lists the pey transactions of this store, newest first.
 	 *
 	 * @param string $next_token Pagination token from a previous page.

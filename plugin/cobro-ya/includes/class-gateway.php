@@ -108,6 +108,23 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 					'max' => self::MAX_EXPIRATION,
 				),
 			),
+			'split'       => array(
+				'title'       => __( 'Split payment', 'cobro-ya' ),
+				'type'        => 'checkbox',
+				'label'       => __( 'Let customers split the total among several people', 'cobro-ya' ),
+				'default'     => 'no',
+				'description' => __( 'Each person gets a link with their own CoDi code. The order stays on hold until everyone pays.', 'cobro-ya' ),
+			),
+			'deposit'     => array(
+				'title'             => __( 'Deposit (%)', 'cobro-ya' ),
+				'type'              => 'number',
+				'default'           => '0',
+				'description'       => __( 'Percentage customers can pay now, between 1 and 99. They pay the rest later from a link. 0 turns deposits off.', 'cobro-ya' ),
+				'custom_attributes' => array(
+					'min' => 0,
+					'max' => 99,
+				),
+			),
 		);
 	}
 
@@ -284,15 +301,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 	public function start_charge( WC_Order $order, $method, $phone = '' ) {
 		$attempt = (int) $order->get_meta( Cobro_Ya_Orders::META_ATTEMPT ) + 1;
 
-		$charge = array(
-			'orderId'    => (string) $order->get_id(),
-			'method'     => $method,
-			'amount'     => round( (float) $order->get_total(), 2 ),
-			'currency'   => $order->get_currency(),
-			'concept'    => $this->build_concept( $order ),
-			'numRef'     => $this->build_reference( $order ),
-			'expiration' => $this->get_expiration_seconds(),
-		);
+		$charge = $this->charge_fields( $order, $method, (float) $order->get_total() );
 
 		if ( self::METHOD_PUSH === $method ) {
 			$charge['phoneNumber'] = $phone;
@@ -329,6 +338,26 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 		);
 
 		return $response;
+	}
+
+	/**
+	 * Returns the fields every charge of an order has in common.
+	 *
+	 * @param WC_Order $order  Order being paid.
+	 * @param string   $method Payment method: qr, pn or link.
+	 * @param float    $amount Amount to charge.
+	 * @return array
+	 */
+	public function charge_fields( WC_Order $order, $method, $amount ) {
+		return array(
+			'orderId'    => (string) $order->get_id(),
+			'method'     => $method,
+			'amount'     => round( $amount, 2 ),
+			'currency'   => $order->get_currency(),
+			'concept'    => $this->build_concept( $order ),
+			'numRef'     => $this->build_reference( $order ),
+			'expiration' => $this->get_expiration_seconds(),
+		);
 	}
 
 	/**
@@ -461,6 +490,11 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 		}
 		self::$rendered_panels[ $order->get_id() ] = true;
 
+		if ( Cobro_Ya_Plans::is_active( $order ) && ! $order->is_paid() && ! $order->has_status( array( 'cancelled', 'failed', 'refunded' ) ) ) {
+			Cobro_Ya_Plans::render_order_panel( $order );
+			return;
+		}
+
 		$status      = Cobro_Ya_Orders::public_status( $order );
 		$method      = (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD );
 		$qr_image    = (string) $order->get_meta( Cobro_Ya_Orders::META_QR_IMAGE );
@@ -502,6 +536,7 @@ class Cobro_Ya_Gateway extends WC_Payment_Gateway {
 					<p class="cobro-ya-payment__error" role="alert" hidden></p>
 				</div>
 			<?php endif; ?>
+			<?php Cobro_Ya_Plans::render_choices( $order, $this ); ?>
 		</section>
 		<?php
 	}

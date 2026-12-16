@@ -1,6 +1,6 @@
 <?php
 /**
- * Read-only admin screens: the CoDi box on each order and the list of pey transactions.
+ * Admin screens: the CoDi box on each order and the list of pey transactions.
  *
  * @package CobroYa
  */
@@ -8,8 +8,8 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Shows merchants what happened with their CoDi payments without leaving WordPress. Nothing here changes an order or
- * a charge. The transactions page also works on sites without WooCommerce, which only use the shortcode.
+ * Shows merchants what happened with their CoDi payments without leaving WordPress. Only the refund guide, in its
+ * own class, changes an order. The transactions page also works on sites without WooCommerce, which only use the shortcode.
  */
 class Cobro_Ya_Admin {
 
@@ -140,6 +140,10 @@ class Cobro_Ya_Admin {
 				<?php endforeach; ?>
 			</ul>
 		<?php endif; ?>
+		<?php
+		Cobro_Ya_Plans::render_admin_links( $order );
+		Cobro_Ya_Refunds::render_section( $order );
+		?>
 		<p class="cobro-ya-order-box-charge"><?php esc_html_e( 'Charge', 'cobro-ya' ); ?>: <code><?php echo esc_html( $charge_id ); ?></code></p>
 		<?php
 	}

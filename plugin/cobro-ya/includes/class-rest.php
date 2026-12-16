@@ -86,7 +86,7 @@ class Cobro_Ya_Rest {
 		$is_push = Cobro_Ya_Gateway::METHOD_PUSH === (string) $order->get_meta( Cobro_Ya_Orders::META_METHOD );
 		$expired = 'expired' === Cobro_Ya_Orders::public_status( $order );
 
-		if ( ! $gateway instanceof Cobro_Ya_Gateway || ! ( $is_push || $expired ) || ! $gateway->can_switch_to_qr( $order ) ) {
+		if ( ! $gateway instanceof Cobro_Ya_Gateway || ! ( $is_push || $expired ) || Cobro_Ya_Plans::is_active( $order ) || ! $gateway->can_switch_to_qr( $order ) ) {
 			return new WP_Error( 'cobro_ya_not_allowed', 'A QR code is not available for this order.', array( 'status' => 409 ) );
 		}
 
@@ -228,6 +228,7 @@ class Cobro_Ya_Rest {
 		return self::no_store(
 			array(
 				'status'      => $status,
+				'version'     => Cobro_Ya_Plans::order_version( wc_get_order( $order->get_id() ) ),
 				'redirectUrl' => 'paid' === $status ? $order->get_checkout_order_received_url() : null,
 			)
 		);
@@ -287,7 +288,7 @@ class Cobro_Ya_Rest {
 	 * @param array $data Response data.
 	 * @return WP_REST_Response
 	 */
-	private static function no_store( array $data ) {
+	public static function no_store( array $data ) {
 		$response = new WP_REST_Response( $data );
 		$response->header( 'Cache-Control', 'no-store, max-age=0' );
 		return $response;
